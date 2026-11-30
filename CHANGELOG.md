@@ -1,7 +1,12 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# Unreleased
+# 2.28.1 (unreleased)
 
+> NOTE: Starting from this version, the app startup phase will emit a warning
+> if the database is not reachable.
+
+* App:
+    * Add warning about submitted jobs at startup (\#3520).
 * Task-groups lifecycle:
     * Add `TasksApptainerSettings.build_env_vars` (\#3515).
     * Support deactivation/reactivation of `apptainer` task groups (\#3516).
