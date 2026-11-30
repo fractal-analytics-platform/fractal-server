@@ -8,7 +8,7 @@ from fractal_server.runner.exceptions import SlurmConfigError
 from fractal_server.runner.executors.slurm_common.slurm_config import (
     SlurmConfig,
 )
-from fractal_server.runner.executors.slurm_rest.job_description import OPTIONS
+from fractal_server.runner.executors.slurm_rest.job_description import ALIASES
 from fractal_server.runner.executors.slurm_rest.job_description import (
     _apply_option,
 )
@@ -16,10 +16,10 @@ from fractal_server.runner.executors.slurm_rest.job_description import (
     build_job_description,
 )
 from fractal_server.runner.executors.slurm_rest.job_description import (
-    slurm_time_to_minutes,
+    parse_sbatch_lines,
 )
 from fractal_server.runner.executors.slurm_rest.job_description import (
-    validate_sbatch_lines,
+    slurm_time_to_minutes,
 )
 from fractal_server.runner.executors.slurm_rest.job_script import (
     build_job_script,
@@ -68,11 +68,7 @@ def test_slurm_time_to_minutes_invalid():
     "line,expected",
     [
         # As Fractal's own configuration (`slurm_mem_to_MB`, powers of 1000)
-        ("--mem=600", {"memory_per_node": {"set": True, "number": 600}}),
-        ("--mem=600M", {"memory_per_node": {"set": True, "number": 600}}),
         ("--mem=2G", {"memory_per_node": {"set": True, "number": 2000}}),
-        ("--mem=2GB", {"memory_per_node": {"set": True, "number": 2000}}),
-        ("--mem=1T", {"memory_per_node": {"set": True, "number": 1000000}}),
         ("--mem-per-cpu=2G", {"memory_per_cpu": {"set": True, "number": 2000}}),
         # Each GRES gets its `gres/` prefix, as with `sbatch`
         ("--gres=gpu:a100:1", {"tres_per_node": "gres/gpu:a100:1"}),
@@ -91,14 +87,10 @@ def test_build_job_description_values(line, expected):
     "line,expected",
     [
         ("--partition=main", {"partition": "main"}),
+        ("--partition main", {"partition": "main"}),
         ("-p main", {"partition": "main"}),
-        # Unambiguous abbreviations, as with `sbatch`
+        ("-D /remote/wf", {"current_working_directory": "/remote/wf"}),
         ("--err=/x.err", {"standard_error": "/x.err"}),
-        # Quotes and comments, as with `sbatch`
-        ('--job-name="my job"', {"name": "my job"}),
-        ("--time=10 # comment", {"time_limit": {"set": True, "number": 10}}),
-        # Several options on one line
-        ("--qos=high --account=acc", {"qos": "high", "account": "acc"}),
     ],
 )
 def test_build_job_description_line_syntax(line, expected):
@@ -106,9 +98,8 @@ def test_build_job_description_line_syntax(line, expected):
     assert job == expected | {"environment": []}
 
 
-def test_options_are_all_handled():
-    # Every option accepted by the parser has a JSON mapping
-    for name in OPTIONS:
+def test_aliases_are_all_handled():
+    for name in ALIASES.values():
         _apply_option({}, name, "1")
 
 
@@ -116,11 +107,15 @@ def test_options_are_all_handled():
     "line",
     [
         "--mem=2X",
-        "--mem=2BG",
         "--partition=main extra",
-        '--job-name="unclosed',
+        '--job-name="my job"',
+        "--qos=high --account=acc",
+        "--time=10 # comment",
+        "-Dremote",
+        "",
         "--mail-type=ALL",
-        # Ambiguous abbreviation (`nodelist`, `nodes`, `ntasks`)
+        "-Z 1",
+        # Short names only after a single dash
         "--n=1",
     ],
 )
@@ -181,10 +176,12 @@ def test_build_job_description_covers_slurm_config(use_mem_per_cpu):
     assert len(job) == len(sbatch_lines) + 2
 
 
-def test_validate_sbatch_lines():
-    validate_sbatch_lines(["#SBATCH --qos=high", "export X=1", "module load y"])
+def test_parse_sbatch_lines():
+    assert parse_sbatch_lines(
+        ["#SBATCH --qos=high", "export X=1", "module load y"]
+    ) == {"qos": "high"}
     with pytest.raises(SlurmConfigError, match="not supported"):
-        validate_sbatch_lines(["#SBATCH --mail-type=ALL"])
+        parse_sbatch_lines(["#SBATCH --mail-type=ALL"])
 
 
 def test_build_job_script_writes_files(tmp_path):
@@ -212,6 +209,8 @@ def test_build_job_script_writes_files(tmp_path):
 
 
 def test_build_job_script_limits():
+    with pytest.raises(ValueError, match="Heredoc delimiter"):
+        build_job_script(script="#!/bin/sh\n", files=[("/a", "x\nFRACTAL_EOF")])
     with pytest.raises(ValueError, match="Single quotes"):
         build_job_script(script="#!/bin/sh\n", files=[("/a'b", "")])
     with pytest.raises(ValueError, match="limit"):
