@@ -211,7 +211,7 @@
 | fractal\_server/tasks/v2/local/reactivate.py                                 |       67 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/tasks/v2/local/reactivate\_pixi.py                           |       78 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/tasks/v2/local/reset.py                                      |       65 |        2 |        0 |        0 |     97% |     73-74 |
-| fractal\_server/tasks/v2/local/reset\_pixi.py                                |       77 |        2 |        0 |        0 |     97% |     75-76 |
+| fractal\_server/tasks/v2/local/reset\_pixi.py                                |       78 |        2 |        0 |        0 |     97% |     76-77 |
 | fractal\_server/tasks/v2/ssh/\_\_init\_\_.py                                 |        9 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/tasks/v2/ssh/\_pixi\_slurm\_ssh.py                           |       93 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/tasks/v2/ssh/\_utils.py                                      |       57 |        0 |        2 |        0 |    100% |           |
@@ -224,11 +224,11 @@
 | fractal\_server/tasks/v2/ssh/delete.py                                       |       49 |        1 |        4 |        1 |     96% |        79 |
 | fractal\_server/tasks/v2/ssh/reactivate.py                                   |       83 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/tasks/v2/ssh/reactivate\_apptainer.py                        |       71 |        0 |        4 |        0 |    100% |           |
-| fractal\_server/tasks/v2/ssh/reactivate\_pixi.py                             |       96 |        8 |        4 |        0 |     92% |   270-282 |
+| fractal\_server/tasks/v2/ssh/reactivate\_pixi.py                             |       97 |        8 |        4 |        0 |     92% |   273-285 |
 | fractal\_server/tasks/v2/utils\_background.py                                |       71 |        0 |       16 |        0 |    100% |           |
 | fractal\_server/tasks/v2/utils\_database.py                                  |       21 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/tasks/v2/utils\_package\_names.py                            |       23 |        0 |        6 |        0 |    100% |           |
-| fractal\_server/tasks/v2/utils\_pixi.py                                      |       44 |        0 |        6 |        0 |    100% |           |
+| fractal\_server/tasks/v2/utils\_pixi.py                                      |       55 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/tasks/v2/utils\_python\_interpreter.py                       |        7 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/tasks/v2/utils\_templates.py                                 |       43 |        0 |       10 |        0 |    100% |           |
 | fractal\_server/types/\_\_init\_\_.py                                        |       66 |        0 |        0 |        0 |    100% |           |
@@ -239,7 +239,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **11984** |  **154** | **1980** |   **82** | **98%** |           |
+| **TOTAL**                                                                    | **11997** |  **154** | **1980** |   **82** | **98%** |           |
 
 
 ## Setup coverage badge
