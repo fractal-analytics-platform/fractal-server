@@ -20,10 +20,12 @@ from fractal_server.ssh._fabric import FractalSSH
 from fractal_server.ssh._fabric import FractalSSHCommandError
 
 from .client import SUPPORTED_API_VERSIONS
+from .client import GetTokenFunction
 from .client import SlurmRestClient
 from .client import SlurmRestError
+from .client import served_api_versions
 from .job_description import build_job_description
-from .job_description import validate_sbatch_lines
+from .job_description import parse_sbatch_lines
 from .job_script import build_job_script
 from .token import SlurmTokenError
 from .token import get_token_provider
@@ -51,7 +53,6 @@ class SlurmRestRunner(SlurmSSHRunner):
     """
 
     shared_config_class = JobRunnerConfigSlurmRest
-    shared_config: JobRunnerConfigSlurmRest
     rest_client: SlurmRestClient
     slurm_home: str
     remote_path: str
@@ -83,7 +84,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         # folder is created.
         shared_config = JobRunnerConfigSlurmRest(**resource.jobs_runner_config)
         # Invalid `#SBATCH` lines fail here, not at task submission.
-        validate_sbatch_lines(
+        parse_sbatch_lines(
             shared_config.default_slurm_config.extra_lines
             + (
                 shared_config.gpu_slurm_config.extra_lines
@@ -96,7 +97,6 @@ class SlurmRestRunner(SlurmSSHRunner):
             rest_config=shared_config.rest,
             resource_name=resource.name,
             user_id=user_id,
-            profile_username=profile.username,
         )
 
         super().__init__(
@@ -129,7 +129,6 @@ class SlurmRestRunner(SlurmSSHRunner):
         rest_config: SlurmRestConfig,
         resource_name: str,
         user_id: int,
-        profile_username: str,
     ) -> None:
         """
         Set the SLURM user and the REST client, and check that `slurmrestd`
@@ -139,10 +138,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         errors become job errors with a hint, instead of tracebacks.
         """
         try:
-            token_provider = get_token_provider(
-                user_id=user_id,
-                profile_username=profile_username,
-            )
+            token_provider = get_token_provider(user_id=user_id)
             self.slurm_username = token_provider.slurm_username
             self.rest_client = SlurmRestClient(
                 base_url=rest_config.url,
@@ -157,7 +153,9 @@ class SlurmRestRunner(SlurmSSHRunner):
         except SlurmRestError as e:
             if e.status == 404:
                 self._raise_api_version_not_served(
-                    rest_config=rest_config, resource_name=resource_name
+                    rest_config=rest_config,
+                    resource_name=resource_name,
+                    get_token=token_provider.get_token,
                 )
             raise JobExecutionError(
                 info=(
@@ -173,13 +171,19 @@ class SlurmRestRunner(SlurmSSHRunner):
         *,
         rest_config: SlurmRestConfig,
         resource_name: str,
+        get_token: GetTokenFunction,
     ) -> NoReturn:
         """
         Fail with the supported API versions that `slurmrestd` serves, when
         the configured one is not served (`/ping` answers 404).
         """
         try:
-            served = self.rest_client.served_api_versions()
+            served = served_api_versions(
+                base_url=rest_config.url,
+                username=self.slurm_username,
+                get_token=get_token,
+                ca_bundle=rest_config.ca_bundle,
+            )
         except SlurmTokenError as e:
             raise JobExecutionError(info=str(e)) from None
         if served:

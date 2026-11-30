@@ -22,8 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from fractal_server.runner.executors.slurm_rest import runner as runner_module
 from fractal_server.runner.executors.slurm_rest.client import SlurmRestClient
 from fractal_server.runner.executors.slurm_rest.client import SlurmRestError
+from fractal_server.runner.executors.slurm_rest.token import SlurmTokenError
 
 SLURM_REST_URL = "https://localhost:6820"
 SLURM_REST_API_VERSION = "v0.0.40"
@@ -80,6 +82,41 @@ def slurm_rest_token(ssh_username: str) -> Callable[..., str]:
         return make_slurm_rest_token(username=username, lifespan=lifespan)
 
     return _token
+
+
+class FixedTokenProvider:
+    """
+    A fixed SLURM token for all Fractal users, never refreshed.
+    """
+
+    def __init__(self, *, token: str, slurm_username: str) -> None:
+        self.slurm_username = slurm_username
+        self._token = token
+
+    def get_token(self, force_refresh: bool = False) -> str:
+        if force_refresh:
+            raise SlurmTokenError("slurmrestd rejected the fixed test token.")
+        return self._token
+
+
+@pytest.fixture
+def use_slurm_rest_token(
+    monkeypatch, slurm_rest_token: Callable[..., str], ssh_username: str
+) -> Callable[..., None]:
+    """
+    Make `SlurmRestRunner` use a container token for `username` (default: the
+    SSH user), instead of the SSO token of the Fractal user.
+    """
+
+    def _use(username: str = ssh_username) -> None:
+        provider = FixedTokenProvider(
+            token=slurm_rest_token(username), slurm_username=username
+        )
+        monkeypatch.setattr(
+            runner_module, "get_token_provider", lambda **_: provider
+        )
+
+    return _use
 
 
 @pytest.fixture

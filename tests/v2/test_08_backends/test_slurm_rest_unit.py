@@ -313,7 +313,7 @@ def test_init_rest_client(
     rest_config = SlurmRestConfig(
         url="https://example.org", api_version="v0.0.42", ca_bundle="/ca.pem"
     )
-    kwargs = dict(resource_name="rest", user_id=1, profile_username="ihbfrac")
+    kwargs = dict(resource_name="rest", user_id=1)
     runner = SlurmRestRunner.__new__(SlurmRestRunner)
     with pytest.raises(JobExecutionError) as exc_info:
         runner._init_rest_client(rest_config=rest_config, **kwargs)
@@ -327,17 +327,14 @@ def test_init_rest_client_no_api_version_served(monkeypatch):
     served is covered by `test_rest_api_version_not_served`.
     """
 
-    class _Client(_FakePingClient):
-        def served_api_versions(self) -> list[str]:
-            return []
-
     monkeypatch.setattr(
         runner_module, "get_token_provider", lambda **_: _FakeTokenProvider()
     )
+    monkeypatch.setattr(runner_module, "served_api_versions", lambda **_: [])
     monkeypatch.setattr(
         runner_module,
         "SlurmRestClient",
-        lambda **kwargs: _Client(
+        lambda **kwargs: _FakePingClient(
             SlurmRestError("GET /ping -> HTTP 404: []", status=404), **kwargs
         ),
     )
@@ -349,7 +346,6 @@ def test_init_rest_client_no_api_version_served(monkeypatch):
             ),
             resource_name="rest",
             user_id=1,
-            profile_username="ihbfrac",
         )
     message = exc_info.value.assemble_error()
     assert (
