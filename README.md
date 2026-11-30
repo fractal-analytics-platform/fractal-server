@@ -143,7 +143,7 @@
 | fractal\_server/json\_utils.py                                               |       17 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/logger/\_\_init\_\_.py                                       |       72 |        6 |       32 |        6 |     88% |110-\>113, 128, 148, 166-167, 198, 202 |
 | fractal\_server/logger/\_config\_file\_state.py                              |        1 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/main.py                                                      |      121 |        1 |       18 |        1 |     99% |       240 |
+| fractal\_server/main.py                                                      |      138 |        1 |       22 |        1 |     99% |       271 |
 | fractal\_server/migrations/naming\_convention.py                             |        1 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/\_\_init\_\_.py                                       |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/components.py                                         |        2 |        0 |        0 |        0 |    100% |           |
@@ -239,7 +239,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **11967** |  **154** | **1976** |   **82** | **98%** |           |
+| **TOTAL**                                                                    | **11984** |  **154** | **1980** |   **82** | **98%** |           |
 
 
 ## Setup coverage badge
