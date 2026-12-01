@@ -1,5 +1,6 @@
 import pytest
 from devtools import debug
+from pydantic import MISSING
 from pydantic import ValidationError
 
 from fractal_server.app.models import Resource
@@ -199,22 +200,22 @@ def test_placeholder_if_too_long():
         (
             TaskGroupOriginEnum.APPTAINER,
             dict(pixi_version="0.1"),
-            "",
+            MISSING,
         ),
         # Apptainer task group, with empty `tasks_apptainer_config`
-        (TaskGroupOriginEnum.APPTAINER, {}, ""),
+        (TaskGroupOriginEnum.APPTAINER, {}, MISSING),
         # Non-apptainer task group
         (
             TaskGroupOriginEnum.PYPI,
             dict(pixi_version="0.1", pre_submission_cmd="module load x"),
-            "",
+            MISSING,
         ),
     ],
 )
 def test_add_pre_submission_cmd(
     origin: TaskGroupOriginEnum,
     tasks_apptainer_config: dict,
-    expected: str,
+    expected: str | MISSING,
 ):
     def get_runner_config(**kwargs):
         return get_default_slurm_config()
@@ -224,7 +225,7 @@ def test_add_pre_submission_cmd(
         task_group_origin=origin,
         resource=Resource(tasks_apptainer_config=tasks_apptainer_config),
     )
-    if not expected:
+    if expected is MISSING:
         assert new_get_runner_config is get_runner_config
     runner_config = new_get_runner_config()
     assert runner_config.pre_submission_cmd == expected

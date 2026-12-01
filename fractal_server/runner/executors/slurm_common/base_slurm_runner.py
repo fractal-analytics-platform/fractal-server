@@ -6,6 +6,7 @@ from typing import Any
 from typing import Literal
 from typing import Self
 
+from pydantic import MISSING
 from pydantic import BaseModel
 from pydantic import ConfigDict
 
@@ -435,7 +436,7 @@ class BaseSlurmRunner(BaseRunner):
             submit_command = (
                 f"sbatch --parsable {slurm_job.slurm_submission_script_remote}"
             )
-            if slurm_config.pre_submission_cmd:
+            if slurm_config.pre_submission_cmd is not MISSING:
                 with open(slurm_job.slurm_submission_wrapper_local, "w") as f:
                     f.write(
                         "#!/bin/bash\n"
