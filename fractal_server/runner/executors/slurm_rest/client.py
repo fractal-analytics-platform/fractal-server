@@ -1,10 +1,8 @@
-import http.client
-import json
 import ssl
-import urllib.error
-import urllib.request
-from collections.abc import Callable
 from typing import Any
+from typing import Protocol
+
+import httpx
 
 from fractal_server.logger import set_logger
 
@@ -54,20 +52,6 @@ class SlurmRestError(RuntimeError):
         self.status = status
 
 
-def _parse_body(raw: bytes) -> dict[str, Any]:
-    """
-    Parse a response body; anything else than a JSON object (e.g. an HTML
-    page from a proxy) is returned as `{"raw": <beginning of the body>}`.
-    """
-    try:
-        payload = json.loads(raw)
-    except ValueError:
-        payload = None
-    if not isinstance(payload, dict):
-        return {"raw": raw.decode(errors="replace")[:500]}
-    return payload
-
-
 def _error_description(err: dict[str, Any]) -> str:
     # `description` is often generic (e.g. "Batch job submission failed"),
     # while `error` has the cause (e.g. "Job cannot be submitted without the
@@ -78,12 +62,11 @@ def _error_description(err: dict[str, Any]) -> str:
 
 
 def _error_descriptions(payload: dict[str, Any]) -> list[str]:
-    descriptions = [
-        _error_description(err) for err in payload.get("errors", [])
-    ]
-    if not descriptions and "raw" in payload:
-        descriptions = [payload["raw"]]
-    return descriptions
+    return [_error_description(err) for err in payload.get("errors", [])]
+
+
+class GetTokenFunction(Protocol):
+    def __call__(self, force_refresh: bool) -> str: ...
 
 
 class SlurmRestClient:
@@ -110,7 +93,7 @@ class SlurmRestClient:
         *,
         base_url: str,
         username: str,
-        get_token: Callable[..., str],
+        get_token: GetTokenFunction,
         ca_bundle: str | None = None,
         api_version: str,
         timeout: float = 30.0,
@@ -125,12 +108,10 @@ class SlurmRestClient:
                 f"Unsupported slurmrestd API version '{api_version}' "
                 f"(supported: {list(SUPPORTED_API_VERSIONS)})."
             )
-        self.root_url = base_url.rstrip("/")
-        self.api_version = api_version
-        self.base_url = f"{self.root_url}/slurm/{api_version}"
+        root_url = base_url.rstrip("/")
+        self.base_url = f"{root_url}/slurm/{api_version}"
         self.username = username
         self.get_token = get_token
-        self.ca_bundle = ca_bundle
         self.timeout = timeout
         try:
             self._ssl_context = ssl.create_default_context(cafile=ca_bundle)
@@ -139,94 +120,75 @@ class SlurmRestClient:
                 f"Cannot load CA bundle '{ca_bundle}': {e}"
             ) from None
 
+    def _send(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        *,
+        force_refresh: bool,
+    ) -> httpx.Response:
+        try:
+            return httpx.request(
+                method,
+                f"{self.base_url}/{path.lstrip('/')}",
+                json=body,
+                headers={
+                    "X-SLURM-USER-NAME": self.username,
+                    "X-SLURM-USER-TOKEN": self.get_token(
+                        force_refresh=force_refresh
+                    ),
+                },
+                verify=self._ssl_context,
+                timeout=self.timeout,
+            )
+        except httpx.HTTPError as e:
+            # Connection, DNS, TLS, timeout and protocol errors
+            raise SlurmRestError(
+                f"{method} {path} -> {type(e).__name__}: {e}"
+            ) from None
+
     def _request(
         self,
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        url = f"{self.base_url}{path}"
-        data = json.dumps(body).encode() if body is not None else None
-        for attempt in (1, 2):
-            request = urllib.request.Request(
-                url,
-                method=method,
-                data=data,
-                headers={
-                    "X-SLURM-USER-NAME": self.username,
-                    "X-SLURM-USER-TOKEN": self.get_token(
-                        force_refresh=(attempt == 2)
-                    ),
-                    "Content-Type": "application/json",
-                },
+        response = self._send(method, path, body, force_refresh=False)
+        # slurmrestd answers 511 for invalid or expired tokens (on Slurm
+        # 23.11, 500: not retried here, since 500 is also used for other
+        # errors; SSO tokens are refreshed before they expire anyway)
+        if response.status_code in (401, 511):
+            logger.warning(
+                f"{method} {path} -> {response.status_code}, refreshing token."
             )
-            try:
-                # `https` scheme is checked in `__init__`
-                with urllib.request.urlopen(  # nosec B310
-                    request, timeout=self.timeout, context=self._ssl_context
-                ) as response:
-                    payload = _parse_body(response.read())
-            except urllib.error.HTTPError as e:
-                payload = _parse_body(e.read())
-                # slurmrestd answers 511 for invalid or expired tokens (on
-                # Slurm 23.11, 500: not retried here, since 500 is also used
-                # for other errors; SSO tokens are refreshed before they
-                # expire anyway)
-                if e.code in (401, 511) and attempt == 1:
-                    logger.warning(
-                        f"{method} {path} -> {e.code}, refreshing token."
-                    )
-                    continue
-                raise SlurmRestError(
-                    f"{method} {path} -> HTTP {e.code}: "
-                    f"{_error_descriptions(payload)}",
-                    status=e.code,
-                ) from None
-            except (OSError, http.client.HTTPException) as e:
-                # Connection, DNS, TLS and timeout errors (after `HTTPError`,
-                # which is an `OSError` too), and malformed or truncated
-                # responses (`http.client` errors that are not `OSError`)
-                raise SlurmRestError(
-                    f"{method} {path} -> {type(e).__name__}: {e}"
-                ) from None
-            if "raw" in payload:
-                raise SlurmRestError(
-                    f"{method} {path} -> response is not a JSON object: "
-                    f"{payload['raw']!r}"
-                )
-            if payload.get("errors"):
-                raise SlurmRestError(
-                    f"{method} {path} -> errors: {_error_descriptions(payload)}"
-                )
-            for warning in payload.get("warnings", []):
-                logger.warning(f"{method} {path} -> warning: {warning}")
-            return payload
-        raise SlurmRestError(f"{method} {path} -> unexpected retry exit.")
+            response = self._send(method, path, body, force_refresh=True)
+
+        status = response.status_code if response.is_error else None
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            # E.g. an HTML page from a proxy in front of `slurmrestd`
+            # Cut to first 500 characters for readability.
+            raise SlurmRestError(
+                f"{method} {path} -> HTTP {response.status_code}, not a JSON "
+                f"object: {response.text[:500]!r}",
+                status=status,
+            )
+        if response.is_error or payload.get("errors"):
+            raise SlurmRestError(
+                f"{method} {path} -> HTTP {response.status_code}: "
+                f"{_error_descriptions(payload)}",
+                status=status,
+            )
+        for warning in payload.get("warnings", []):
+            logger.warning(f"{method} {path} -> warning: {warning}")
+        return payload
 
     def ping(self) -> None:
         self._request("GET", "/ping")
-
-    def served_api_versions(self) -> list[str]:
-        """
-        Supported API versions that `slurmrestd` serves, i.e. whose `/ping`
-        succeeds (a version that is not served answers 404).
-        """
-        served = []
-        for api_version in SUPPORTED_API_VERSIONS:
-            client = SlurmRestClient(
-                base_url=self.root_url,
-                username=self.username,
-                get_token=self.get_token,
-                ca_bundle=self.ca_bundle,
-                api_version=api_version,
-                timeout=self.timeout,
-            )
-            try:
-                client.ping()
-            except SlurmRestError:
-                continue
-            served.append(api_version)
-        return served
 
     def submit_job(self, request_body: dict[str, Any]) -> int:
         """
@@ -285,15 +247,38 @@ class SlurmRestClient:
         NOTE: Jobs that finished more than `MinJobAge` seconds ago are not
         listed (see `list_jobs`) -> treat missing jobs as completed.
         """
-        states = {}
-        for job in self.list_jobs():
-            job_state = job.get("job_state")
-            # `job_state` is a list (base state, then flags),
-            # e.g. ["COMPLETED", "COMPLETING"]
-            if isinstance(job_state, list):
-                job_state = squeue_state(job_state)
-            states[str(job["job_id"])] = job_state
-        return states
+        return {
+            str(job["job_id"]): squeue_state(job["job_state"])
+            for job in self.list_jobs()
+        }
 
     def cancel_job(self, job_id: str) -> None:
         self._request("DELETE", f"/job/{job_id}")
+
+
+def served_api_versions(
+    *,
+    base_url: str,
+    username: str,
+    get_token: GetTokenFunction,
+    ca_bundle: str | None = None,
+) -> list[str]:
+    """
+    Supported API versions that `slurmrestd` serves, i.e. whose `/ping`
+    succeeds (a version that is not served answers 404).
+    """
+    served = []
+    for api_version in SUPPORTED_API_VERSIONS:
+        client = SlurmRestClient(
+            base_url=base_url,
+            username=username,
+            get_token=get_token,
+            ca_bundle=ca_bundle,
+            api_version=api_version,
+        )
+        try:
+            client.ping()
+        except SlurmRestError:
+            continue
+        served.append(api_version)
+    return served
