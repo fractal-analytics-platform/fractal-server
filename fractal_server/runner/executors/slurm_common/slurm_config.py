@@ -5,7 +5,6 @@ Submodule to handle the SLURM configuration for a WorkflowTask
 from pathlib import Path
 from typing import Self
 
-from pydantic import MISSING
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
@@ -109,7 +108,7 @@ class SlurmConfig(BaseModel):
     user_local_exports: dict[str, str] = Field(default_factory=dict)
 
     # Command to run before `sbatch`, in the same shell
-    pre_submission_cmd: NonEmptyStr | MISSING = MISSING
+    pre_submission_cmd: NonEmptyStr | None = None
 
     # Metaparameters needed to combine multiple tasks in each SLURM job
     tasks_per_job: int | None = None
