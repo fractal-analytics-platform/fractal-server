@@ -226,10 +226,11 @@ async def test_submit_with_pre_submission_cmd(
         get_runner_config=lambda **kwargs: get_default_slurm_config(),
         task_group_origin=origin,
         resource=Resource(
+            type="slurm_ssh",
             tasks_apptainer_config=dict(
                 pixi_version="0.1",
                 pre_submission_cmd=pre_submission_cmd,
-            )
+            ),
         ),
     )
 

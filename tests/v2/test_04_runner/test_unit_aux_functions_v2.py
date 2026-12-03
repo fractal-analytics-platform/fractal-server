@@ -187,31 +187,48 @@ def test_placeholder_if_too_long():
 
 
 @pytest.mark.parametrize(
-    "origin,tasks_apptainer_config,expected",
+    "resource_type,origin,tasks_apptainer_config,expected",
     [
         # Apptainer task group, with `pre_submission_cmd`
         (
+            "slurm_ssh",
             TaskGroupOriginEnum.APPTAINER,
             dict(pixi_version="0.1", pre_submission_cmd="module load x"),
             "module load x",
         ),
         # Apptainer task group, without `pre_submission_cmd`
         (
+            "slurm_ssh",
             TaskGroupOriginEnum.APPTAINER,
             dict(pixi_version="0.1"),
             None,
         ),
         # Apptainer task group, with empty `tasks_apptainer_config`
-        (TaskGroupOriginEnum.APPTAINER, {}, None),
+        ("slurm_ssh", TaskGroupOriginEnum.APPTAINER, {}, None),
         # Non-apptainer task group
         (
+            "slurm_ssh",
             TaskGroupOriginEnum.PYPI,
+            dict(pixi_version="0.1", pre_submission_cmd="module load x"),
+            None,
+        ),
+        # Non-SSH resources
+        (
+            "slurm_sudo",
+            TaskGroupOriginEnum.APPTAINER,
+            dict(pixi_version="0.1", pre_submission_cmd="module load x"),
+            None,
+        ),
+        (
+            "local",
+            TaskGroupOriginEnum.APPTAINER,
             dict(pixi_version="0.1", pre_submission_cmd="module load x"),
             None,
         ),
     ],
 )
 def test_add_pre_submission_cmd(
+    resource_type: str,
     origin: TaskGroupOriginEnum,
     tasks_apptainer_config: dict,
     expected: str | None,
@@ -222,7 +239,10 @@ def test_add_pre_submission_cmd(
     new_get_runner_config = _add_pre_submission_cmd(
         get_runner_config=get_runner_config,
         task_group_origin=origin,
-        resource=Resource(tasks_apptainer_config=tasks_apptainer_config),
+        resource=Resource(
+            type=resource_type,
+            tasks_apptainer_config=tasks_apptainer_config,
+        ),
     )
     if expected is None:
         assert new_get_runner_config is get_runner_config

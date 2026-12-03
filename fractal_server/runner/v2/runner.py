@@ -102,15 +102,16 @@ def _add_pre_submission_cmd(
     `get_runner_config` is returned unchanged.
     """
     if (
-        task_group_origin != TaskGroupOriginEnum.APPTAINER
+        resource.type != "slurm_ssh"
+        or task_group_origin != TaskGroupOriginEnum.APPTAINER
         or not resource.tasks_apptainer_config
+        or not resource.tasks_apptainer_config.get("pre_submission_cmd")
     ):
         return get_runner_config
+
     pre_submission_cmd = TasksApptainerSettings(
         **resource.tasks_apptainer_config
     ).pre_submission_cmd
-    if not pre_submission_cmd:
-        return get_runner_config
 
     def _get_runner_config(**kwargs):
         runner_config = get_runner_config(**kwargs)
@@ -282,7 +283,7 @@ def execute_tasks(
                 )
                 raise JobExecutionError(error_msg)
             task_group = db.get_one(TaskGroupV2, task.taskgroupv2_id)
-            wftask_get_runner_config = _add_pre_submission_cmd(
+            get_wrapped_runner_config = _add_pre_submission_cmd(
                 get_runner_config=get_runner_config,
                 task_group_origin=task_group.origin,
                 resource=resource,
@@ -302,7 +303,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=wftask_get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     task_type=task.type,
@@ -316,7 +317,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=wftask_get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     user_id=user_id,
@@ -333,7 +334,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=wftask_get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     task_type=task.type,
