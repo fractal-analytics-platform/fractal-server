@@ -1,6 +1,6 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.28.1 (unreleased)
+# 2.28.1
 
 > NOTE: Starting from this version, the app startup phase will emit a warning
 > if the database is not reachable.
