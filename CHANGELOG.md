@@ -2,6 +2,8 @@
 
 # Unreleased
 
+* Internal:
+    * Make `cleanup_after_shutdown` a sync function (\#3530).
 * Testing:
     * Mark all warnings as errors in pytest (\#3530).
 
