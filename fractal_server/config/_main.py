@@ -61,9 +61,9 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: SecretStr
     COOKIE_EXPIRE_SECONDS: int = 86400
     # Note: we do not use ResourceType here to avoid circular imports
-    FRACTAL_RUNNER_BACKEND: Literal["local", "slurm_ssh", "slurm_sudo"] = (
-        "local"
-    )
+    FRACTAL_RUNNER_BACKEND: Literal[
+        "local", "slurm_ssh", "slurm_sudo", "slurm_rest"
+    ] = "local"
     FRACTAL_LOGGING_LEVEL: int = logging.INFO
     LOG_CONFIG_FILE: str | None = None
     FRACTAL_API_MAX_JOB_LIST_LENGTH: int = 25
