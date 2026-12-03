@@ -5,7 +5,7 @@
 * Testing:
     * Mark all warnings as errors in pytest (\#3530).
 
-# 2.28.1 (unreleased)
+# 2.28.1
 
 > NOTE: Starting from this version, the app startup phase will emit a warning
 > if the database is not reachable.
