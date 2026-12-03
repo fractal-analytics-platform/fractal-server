@@ -9,7 +9,7 @@ from typing import override
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
 from fractal_server.logger import set_logger
-from fractal_server.runner.config import JobRunnerConfigSlurmRest
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.runner.config import SlurmRestConfig
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
@@ -52,7 +52,7 @@ class SlurmRestRunner(SlurmSSHRunner):
     must share the remote job folders.
     """
 
-    shared_config_class = JobRunnerConfigSlurmRest
+    shared_config_class = JobRunnerConfigSLURMRest
     rest_client: SlurmRestClient
     slurm_home: str
     remote_path: str
@@ -82,7 +82,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         # Checks that need no SSH come first, if they fail (e.g. expired SSO
         # login, `slurmrestd` down), no SSH command is run and no remote job
         # folder is created.
-        shared_config = JobRunnerConfigSlurmRest(**resource.jobs_runner_config)
+        shared_config = JobRunnerConfigSLURMRest(**resource.jobs_runner_config)
         # Invalid `#SBATCH` lines fail here, not at task submission.
         parse_sbatch_lines(
             shared_config.default_slurm_config.extra_lines

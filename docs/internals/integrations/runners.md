@@ -4,7 +4,7 @@ The runner is the `fractal-server` components that executes a job (based on a ce
 
 ## Configuration
 
-The runner configuration is defined in the `jobs_runner_config` property of a computational resource. The configuration schemas reported below apply to a `local` resource (see `JobRunnerConfigLocal`), to a `slurm_sudo/slurm_ssh` resource (see `JobRunnerConfigSLURM`), and to a `slurm_rest` resource (see `JobRunnerConfigSlurmRest`, which adds the `slurmrestd` connection to `JobRunnerConfigSLURM`). Some more specific details of the SLURM configurations are described at  [advanced SLURM configuration](./_advanced_slurm_config.md).
+The runner configuration is defined in the `jobs_runner_config` property of a computational resource. The configuration schemas reported below apply to a `local` resource (see `JobRunnerConfigLocal`), to a `slurm_sudo/slurm_ssh` resource (see `JobRunnerConfigSLURM`), and to a `slurm_rest` resource (see `JobRunnerConfigSLURMRest`, which adds the `slurmrestd` connection to `JobRunnerConfigSLURM`). Some more specific details of the SLURM configurations are described at  [advanced SLURM configuration](./_advanced_slurm_config.md).
 
 ### ::: fractal_server.runner.config._local.JobRunnerConfigLocal
         options:
@@ -17,12 +17,7 @@ The runner configuration is defined in the `jobs_runner_config` property of a co
             show_root_heading: true
             show_root_toc_entry: false
 
-### ::: fractal_server.runner.config._slurm_rest.JobRunnerConfigSlurmRest
-        options:
-            show_root_heading: true
-            show_root_toc_entry: false
-
-### ::: fractal_server.runner.config._slurm_rest.SlurmRestConfig
+### ::: fractal_server.runner.config._slurm_rest.JobRunnerConfigSLURMRest
         options:
             show_root_heading: true
             show_root_toc_entry: false
