@@ -57,12 +57,12 @@ class ProcessWorkflowType(Protocol):
         profile: Profile,
         user_cache_dir: str,
         worker_init: str | None,
+        fractal_ssh: FractalSSH | None,
+        slurm_account: str | None,
     ) -> None: ...
 
 
-# No `-> ProcessWorkflowType`: the protocol lacks `fractal_ssh` and
-# `slurm_account`, so type checkers would reject the call in `submit_workflow`
-def _get_process_workflow(resource_type: str):
+def _get_process_workflow(resource_type: str) -> ProcessWorkflowType:
     """
     Backend for a resource type.
     """
