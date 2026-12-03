@@ -153,7 +153,7 @@ async def test_lifespan_shutdown_raise_error(
 
     # mock function to trigger except
 
-    async def raise_error(*, jobs: list[int], logger_name: str):
+    def raise_error(*, jobs: list[int], logger_name: str):
         raise ValueError("ERROR")
 
     monkeypatch.setattr(

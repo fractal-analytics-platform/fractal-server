@@ -1,5 +1,12 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# Unreleased
+
+* Internal:
+    * Make `cleanup_after_shutdown` a sync function (\#3530).
+* Testing:
+    * Mark all warnings as errors in pytest (\#3530).
+
 # 2.28.1
 
 > NOTE: Starting from this version, the app startup phase will emit a warning
