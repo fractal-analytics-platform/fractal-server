@@ -230,8 +230,8 @@ class SlurmRestClient:
         in the accounting database, and are not listed.
         """
         payload = self._request("GET", "/jobs")
-        # A missing job is considered completed upstream: a response without
-        # a job list must fail, not mean "no jobs"
+        # A missing job is considered completed by the runner: a response
+        # without a job list must fail, not mean "no jobs"
         jobs = payload.get("jobs")
         if not isinstance(jobs, list):
             raise SlurmRestError(

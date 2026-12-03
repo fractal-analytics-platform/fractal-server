@@ -66,7 +66,7 @@ class Resource(SQLModel, table=True):
     )
     """
     Runner configuration, matching one of `JobRunnerConfigLocal`,
-    `JobRunnerConfigSLURM` or `JobRunnerConfigSlurmRest` schemas.
+    `JobRunnerConfigSLURM` or `JobRunnerConfigSLURMRest` schemas.
     """
 
     jobs_slurm_python_worker: str | None = None

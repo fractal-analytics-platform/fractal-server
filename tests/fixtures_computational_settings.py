@@ -252,15 +252,13 @@ def _slurm_rest_from_slurm_ssh(
     and `rest` as `slurmrestd` configuration.
     """
     res = Resource(
-        **res_ssh.model_dump(
-            exclude={"id", "type", "name", "jobs_runner_config"}
-        ),
+        **res_ssh.model_dump(exclude={"type", "name", "jobs_runner_config"}),
         name="SLURM REST cluster A",
         type=ResourceType.SLURM_REST,
         jobs_runner_config=res_ssh.jobs_runner_config | {"rest": rest},
     )
     prof = Profile(
-        **prof_ssh.model_dump(exclude={"id", "resource_type", "name"}),
+        **prof_ssh.model_dump(exclude={"resource_type", "name"}),
         name=f"{prof_ssh.name}_rest",
         resource_type=ResourceType.SLURM_REST,
     )

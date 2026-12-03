@@ -53,7 +53,7 @@ class SlurmRestConfig(BaseModel):
     ca_bundle: AbsolutePathStr | None = None
 
 
-class JobRunnerConfigSlurmRest(JobRunnerConfigSLURM):
+class JobRunnerConfigSLURMRest(JobRunnerConfigSLURM):
     """
     Runner-configuration specifications, for a `slurm_rest` resource.
 

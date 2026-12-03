@@ -4,7 +4,7 @@ For `slurm_rest` resources, `SlurmRestRunner` (a subclass of `SlurmSSHRunner`) s
 
 ## Configuration
 
-Set `FRACTAL_RUNNER_BACKEND=slurm_rest`. Resources and profiles have the same fields as `slurm_ssh` ones, plus `jobs_runner_config.rest` (see [`SlurmRestConfig`](./runners.md#fractal_server.runner.config._slurm_rest.SlurmRestConfig)): the `slurmrestd` URL, the API version (`v0.0.40` to `v0.0.45`), and an optional CA bundle.
+Set `FRACTAL_RUNNER_BACKEND=slurm_rest`. Resources and profiles have the same fields as `slurm_ssh` ones, plus `jobs_runner_config.rest` (see the `rest` field of [`JobRunnerConfigSLURMRest`](./runners.md#fractal_server.runner.config._slurm_rest.JobRunnerConfigSLURMRest)): the `slurmrestd` URL, the API version (`v0.0.40` to `v0.0.45`), and an optional CA bundle.
 
 ## Assumptions
 

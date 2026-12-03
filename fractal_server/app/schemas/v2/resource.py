@@ -14,7 +14,7 @@ from pydantic.types import AwareDatetime
 
 from fractal_server.runner.config import JobRunnerConfigLocal
 from fractal_server.runner.config import JobRunnerConfigSLURM
-from fractal_server.runner.config import JobRunnerConfigSlurmRest
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.tasks.config import TasksPixiSettings
 from fractal_server.tasks.config import TasksPythonSettings
 from fractal_server.types import AbsolutePathStr
@@ -235,7 +235,7 @@ class ValidResourceSlurmRest(ValidResourceBase):
     type: Literal[ResourceType.SLURM_REST]
     host: NonEmptyStr
     jobs_slurm_python_worker: AbsolutePathStr
-    jobs_runner_config: JobRunnerConfigSlurmRest
+    jobs_runner_config: JobRunnerConfigSLURMRest
 
 
 def get_discriminator_value(v: Any) -> str:

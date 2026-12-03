@@ -9,7 +9,7 @@ from typing import override
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
 from fractal_server.logger import set_logger
-from fractal_server.runner.config import JobRunnerConfigSlurmRest
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.runner.config import SlurmRestConfig
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
@@ -52,7 +52,7 @@ class SlurmRestRunner(SlurmSSHRunner):
     must share the remote job folders.
     """
 
-    shared_config_class = JobRunnerConfigSlurmRest
+    shared_config_class = JobRunnerConfigSLURMRest
     rest_client: SlurmRestClient
     slurm_home: str
     remote_path: str
@@ -82,7 +82,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         # Checks that need no SSH come first, if they fail (e.g. expired SSO
         # login, `slurmrestd` down), no SSH command is run and no remote job
         # folder is created.
-        shared_config = JobRunnerConfigSlurmRest(**resource.jobs_runner_config)
+        shared_config = JobRunnerConfigSLURMRest(**resource.jobs_runner_config)
         # Invalid `#SBATCH` lines fail here, not at task submission.
         parse_sbatch_lines(
             shared_config.default_slurm_config.extra_lines
@@ -305,7 +305,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         Mock `squeue --format='%i %T'` output, based on `GET /jobs`.
 
         Jobs missing from the response are omitted (and then treated as
-        completed upstream, as for `squeue`).
+        completed, as for `squeue` in slurm-ssh).
 
         If job states cannot be queried (no valid token, e.g. expired SSO
         login, or `slurmrestd` unreachable or failing), all jobs get a
@@ -377,20 +377,17 @@ class SlurmRestRunner(SlurmSSHRunner):
     @override
     def wait_and_check_shutdown(self) -> list[str]:
         """
-        Same as `SlurmSSHRunner`, but wait `poll_interval` after the
-        cancellation of a shutdown, and retry a failed cancellation without
-        the upstream logs.
+        Same as slurm-ssh (wait up to `poll_interval` while checking for the
+        shutdown file, and on shutdown cancel all jobs and return their IDs),
+        plus a `poll_interval` sleep after a cancellation.
 
-        Upstream returns right after `scancel_jobs`, expecting the SLURM jobs
-        to be finished at the next poll. With REST, both the cancellation
-        and the poll may fail (no valid token, `slurmrestd` down), and jobs
-        then stay active: without waiting, cancellation and polling would be
-        retried in a busy loop until the problem ends.
+        slurm-ssh returns right after `scancel_jobs`, expecting the SLURM
+        jobs to be finished at the next poll. With REST, cancellation and
+        polling may keep failing (e.g. expired SSO login, `slurmrestd`
+        down), and a failed poll keeps jobs active (see `run_squeue`):
+        without the sleep, they would be retried in a busy loop.
         """
-        if self._cancel_failed and self.is_shutdown():
-            scancelled_job_ids = self.scancel_jobs()
-        else:
-            scancelled_job_ids = super().wait_and_check_shutdown()
+        scancelled_job_ids = super().wait_and_check_shutdown()
         if scancelled_job_ids:
             time.sleep(self.poll_interval)
         return scancelled_job_ids
