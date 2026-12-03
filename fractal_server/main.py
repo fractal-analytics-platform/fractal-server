@@ -154,7 +154,7 @@ async def lifespan(app: FastAPI):
         and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
     ):
         try:
-            await cleanup_after_shutdown(
+            cleanup_after_shutdown(
                 jobs=app.state.jobs,
                 logger_name="fractal_server.lifespan",
             )

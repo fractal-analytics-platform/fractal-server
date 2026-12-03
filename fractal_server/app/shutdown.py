@@ -2,7 +2,7 @@ import time
 
 from sqlalchemy import select
 
-from fractal_server.app.db import get_async_db
+from fractal_server.app.db import get_sync_db
 from fractal_server.app.models.v2 import JobV2
 from fractal_server.app.models.v2.job import JobStatusType
 from fractal_server.app.routes.aux._job import _write_shutdown_file
@@ -11,7 +11,7 @@ from fractal_server.logger import get_logger
 from fractal_server.syringe import Inject
 
 
-async def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
+def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
     settings = Inject(get_settings)
     logger = get_logger(logger_name)
     logger.info("Cleanup function after shutdown")
@@ -26,9 +26,9 @@ async def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
         .where(JobV2.status == JobStatusType.SUBMITTED)
     )
 
-    async for session in get_async_db():
+    with get_sync_db() as session:
         # Write shutdown file for all jobs
-        job_objects = (await session.execute(stm_objects)).scalars().all()
+        job_objects = (session.execute(stm_objects)).scalars().all()
         for job in job_objects:
             _write_shutdown_file(job=job)
 
@@ -38,7 +38,7 @@ async def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
         while (
             time.perf_counter() - t_start
         ) <= settings.FRACTAL_GRACEFUL_SHUTDOWN_TIME:
-            job_ids = (await session.execute(stm_ids)).scalars().all()
+            job_ids = (session.execute(stm_ids)).scalars().all()
             if len(job_ids) == 0:
                 logger.info("All jobs are either done or failed. Exit.")
                 return
@@ -52,11 +52,11 @@ async def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
         )
 
         # Mark jobs as failed and update their logs.
-        job_objects = (await session.execute(stm_objects)).scalars().all()
+        job_objects = (session.execute(stm_objects)).scalars().all()
         for job in job_objects:
             job.status = "failed"
             job.log = (job.log or "") + "\nJob stopped due to app shutdown\n"
             session.add(job)
-        await session.commit()
+        session.commit()
 
         logger.info("Exit from shutdown logic")
