@@ -161,11 +161,11 @@
 | fractal\_server/runner/executors/slurm\_common/\_\_init\_\_.py               |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_common/\_batching.py                 |       76 |        1 |       30 |        1 |     98% |        44 |
 | fractal\_server/runner/executors/slurm\_common/\_job\_states.py              |        1 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/runner/executors/slurm\_common/base\_slurm\_runner.py        |      445 |        5 |      110 |        5 |     98% |218, 235, 269, 272, 507, 575-\>581, 904-\>911, 1012-\>1019, 1092-\>1064 |
+| fractal\_server/runner/executors/slurm\_common/base\_slurm\_runner.py        |      449 |        5 |      112 |        5 |     98% |218, 235, 269, 272, 520, 588-\>594, 917-\>924, 1025-\>1032, 1105-\>1077 |
 | fractal\_server/runner/executors/slurm\_common/get\_slurm\_config.py         |       75 |        4 |       34 |        4 |     93% |47, 59-\>63, 86-\>90, 108-115 |
 | fractal\_server/runner/executors/slurm\_common/remote.py                     |       52 |        6 |       10 |        2 |     87% |64-\>71, 118-137 |
-| fractal\_server/runner/executors/slurm\_common/slurm\_config.py              |       74 |        4 |       24 |        4 |     92% |123, 168, 173, 204 |
-| fractal\_server/runner/executors/slurm\_common/slurm\_job\_task\_models.py   |       69 |        0 |        2 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_common/slurm\_config.py              |       76 |        4 |       24 |        4 |     92% |131, 176, 181, 212 |
+| fractal\_server/runner/executors/slurm\_common/slurm\_job\_task\_models.py   |       75 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_ssh/\_\_init\_\_.py                  |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_ssh/run\_subprocess.py               |       19 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_ssh/runner.py                        |      114 |        0 |        8 |        0 |    100% |           |
@@ -184,7 +184,7 @@
 | fractal\_server/runner/v2/db\_tools.py                                       |       65 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/runner/v2/deduplicate\_list.py                               |       15 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/runner/v2/merge\_outputs.py                                  |       10 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/runner/v2/runner.py                                          |      199 |        2 |       44 |        3 |     98% |301, 350, 368-\>385 |
+| fractal\_server/runner/v2/runner.py                                          |      213 |        2 |       46 |        3 |     98% |345, 394, 412-\>429 |
 | fractal\_server/runner/v2/runner\_functions.py                               |      198 |       11 |       48 |        8 |     92% |142, 172, 202-\>205, 282, 367-372, 432-\>436, 484-485, 583-588 |
 | fractal\_server/runner/v2/submit\_workflow.py                                |      128 |        0 |       18 |        2 |     99% |170-\>198, 234-\>237 |
 | fractal\_server/runner/v2/task\_interface.py                                 |       39 |        0 |        4 |        0 |    100% |           |
@@ -239,7 +239,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **11997** |  **154** | **1980** |   **82** | **98%** |           |
+| **TOTAL**                                                                    | **12023** |  **154** | **1984** |   **82** | **98%** |           |
 
 
 ## Setup coverage badge
