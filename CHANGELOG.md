@@ -1,5 +1,10 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# Unreleased
+
+* Testing:
+    * Mark all warnings as errors in pytest (\#3530).
+
 # 2.28.1 (unreleased)
 
 > NOTE: Starting from this version, the app startup phase will emit a warning
