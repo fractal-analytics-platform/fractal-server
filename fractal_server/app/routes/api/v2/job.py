@@ -35,7 +35,7 @@ from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.app.schemas.v2.sharing import ProjectPermissions
 from fractal_server.config import get_settings
 from fractal_server.logger import set_logger
-from fractal_server.runner.config import JobRunnerConfigSlurmRest
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.runner.executors.slurm_rest.job_queue_table import (
     get_job_queue_table,
 )
@@ -319,11 +319,10 @@ async def get_squeue(
         try:
             out = await asyncio.to_thread(
                 get_job_queue_table,
-                rest_config=JobRunnerConfigSlurmRest(
+                rest_config=JobRunnerConfigSLURMRest(
                     **resource.jobs_runner_config
                 ).rest,
                 user_id=user.id,
-                profile_username=profile.username,
                 scope=scope,
                 slurm_accounts=user.slurm_accounts,
             )

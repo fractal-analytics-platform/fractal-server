@@ -9,7 +9,7 @@ from typing import override
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
 from fractal_server.logger import set_logger
-from fractal_server.runner.config import JobRunnerConfigSlurmRest
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.runner.config import SlurmRestConfig
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
@@ -20,10 +20,12 @@ from fractal_server.ssh._fabric import FractalSSH
 from fractal_server.ssh._fabric import FractalSSHCommandError
 
 from .client import SUPPORTED_API_VERSIONS
+from .client import GetTokenFunction
 from .client import SlurmRestClient
 from .client import SlurmRestError
+from .client import served_api_versions
 from .job_description import build_job_description
-from .job_description import validate_sbatch_lines
+from .job_description import parse_sbatch_lines
 from .job_script import build_job_script
 from .token import SlurmTokenError
 from .token import get_token_provider
@@ -50,8 +52,7 @@ class SlurmRestRunner(SlurmSSHRunner):
     must share the remote job folders.
     """
 
-    shared_config_class = JobRunnerConfigSlurmRest
-    shared_config: JobRunnerConfigSlurmRest
+    shared_config_class = JobRunnerConfigSLURMRest
     rest_client: SlurmRestClient
     slurm_home: str
     remote_path: str
@@ -81,9 +82,9 @@ class SlurmRestRunner(SlurmSSHRunner):
         # Checks that need no SSH come first, if they fail (e.g. expired SSO
         # login, `slurmrestd` down), no SSH command is run and no remote job
         # folder is created.
-        shared_config = JobRunnerConfigSlurmRest(**resource.jobs_runner_config)
+        shared_config = JobRunnerConfigSLURMRest(**resource.jobs_runner_config)
         # Invalid `#SBATCH` lines fail here, not at task submission.
-        validate_sbatch_lines(
+        parse_sbatch_lines(
             shared_config.default_slurm_config.extra_lines
             + (
                 shared_config.gpu_slurm_config.extra_lines
@@ -96,7 +97,6 @@ class SlurmRestRunner(SlurmSSHRunner):
             rest_config=shared_config.rest,
             resource_name=resource.name,
             user_id=user_id,
-            profile_username=profile.username,
         )
 
         super().__init__(
@@ -129,7 +129,6 @@ class SlurmRestRunner(SlurmSSHRunner):
         rest_config: SlurmRestConfig,
         resource_name: str,
         user_id: int,
-        profile_username: str,
     ) -> None:
         """
         Set the SLURM user and the REST client, and check that `slurmrestd`
@@ -139,10 +138,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         errors become job errors with a hint, instead of tracebacks.
         """
         try:
-            token_provider = get_token_provider(
-                user_id=user_id,
-                profile_username=profile_username,
-            )
+            token_provider = get_token_provider(user_id=user_id)
             self.slurm_username = token_provider.slurm_username
             self.rest_client = SlurmRestClient(
                 base_url=rest_config.url,
@@ -157,7 +153,9 @@ class SlurmRestRunner(SlurmSSHRunner):
         except SlurmRestError as e:
             if e.status == 404:
                 self._raise_api_version_not_served(
-                    rest_config=rest_config, resource_name=resource_name
+                    rest_config=rest_config,
+                    resource_name=resource_name,
+                    get_token=token_provider.get_token,
                 )
             raise JobExecutionError(
                 info=(
@@ -173,13 +171,19 @@ class SlurmRestRunner(SlurmSSHRunner):
         *,
         rest_config: SlurmRestConfig,
         resource_name: str,
+        get_token: GetTokenFunction,
     ) -> NoReturn:
         """
         Fail with the supported API versions that `slurmrestd` serves, when
         the configured one is not served (`/ping` answers 404).
         """
         try:
-            served = self.rest_client.served_api_versions()
+            served = served_api_versions(
+                base_url=rest_config.url,
+                username=self.slurm_username,
+                get_token=get_token,
+                ca_bundle=rest_config.ca_bundle,
+            )
         except SlurmTokenError as e:
             raise JobExecutionError(info=str(e)) from None
         if served:
@@ -301,7 +305,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         Mock `squeue --format='%i %T'` output, based on `GET /jobs`.
 
         Jobs missing from the response are omitted (and then treated as
-        completed upstream, as for `squeue`).
+        completed, as for `squeue` in slurm-ssh).
 
         If job states cannot be queried (no valid token, e.g. expired SSO
         login, or `slurmrestd` unreachable or failing), all jobs get a
@@ -373,20 +377,17 @@ class SlurmRestRunner(SlurmSSHRunner):
     @override
     def wait_and_check_shutdown(self) -> list[str]:
         """
-        Same as `SlurmSSHRunner`, but wait `poll_interval` after the
-        cancellation of a shutdown, and retry a failed cancellation without
-        the upstream logs.
+        Same as slurm-ssh (wait up to `poll_interval` while checking for the
+        shutdown file, and on shutdown cancel all jobs and return their IDs),
+        plus a `poll_interval` sleep after a cancellation.
 
-        Upstream returns right after `scancel_jobs`, expecting the SLURM jobs
-        to be finished at the next poll. With REST, both the cancellation
-        and the poll may fail (no valid token, `slurmrestd` down), and jobs
-        then stay active: without waiting, cancellation and polling would be
-        retried in a busy loop until the problem ends.
+        slurm-ssh returns right after `scancel_jobs`, expecting the SLURM
+        jobs to be finished at the next poll. With REST, cancellation and
+        polling may keep failing (e.g. expired SSO login, `slurmrestd`
+        down), and a failed poll keeps jobs active (see `run_squeue`):
+        without the sleep, they would be retried in a busy loop.
         """
-        if self._cancel_failed and self.is_shutdown():
-            scancelled_job_ids = self.scancel_jobs()
-        else:
-            scancelled_job_ids = super().wait_and_check_shutdown()
+        scancelled_job_ids = super().wait_and_check_shutdown()
         if scancelled_job_ids:
             time.sleep(self.poll_interval)
         return scancelled_job_ids

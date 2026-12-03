@@ -2,8 +2,7 @@
 Run `SlurmRestRunner` against the real `slurmrestd` of the SLURM docker
 container (Slurm 23.11, API `v0.0.40`, JWT auth, behind a TLS proxy, see
 `tests/fixtures_slurm_rest.py`). Tokens are signed with the test key of
-the container, and set through the `FRACTAL_SLURM_REST_TOKEN` development
-setting.
+the container, and used through the `use_slurm_rest_token` fixture.
 
 Inherited behaviour (task failures, compound tasks, fetching and
 postprocessing outputs, ...) is the same as for `SlurmSSHRunner`, and is
@@ -99,8 +98,7 @@ async def test_rest_submit(
     history_mock_for_submit,
     valid_user_id,
     slurm_rest_resource_profile_db: tuple[Resource, Profile],
-    slurm_rest_token,
-    override_settings_factory,
+    use_slurm_rest_token,
     reset_permissions,
     fractal_job_id_mock,
 ):
@@ -111,9 +109,7 @@ async def test_rest_submit(
     """
     res, prof = slurm_rest_resource_profile_db[:]
     assert prof.username == "test01"
-    override_settings_factory(
-        FRACTAL_SLURM_REST_TOKEN=slurm_rest_token(slurm_user)
-    )
+    use_slurm_rest_token(slurm_user)
     task_files = get_dummy_task_files(tmp777_path, component="0", is_slurm=True)
 
     with _get_runner(
@@ -166,14 +162,13 @@ async def test_rest_multisubmit_parallel(
     fractal_ssh,
     history_mock_for_multisubmit,
     slurm_rest_resource_profile_db: tuple[Resource, Profile],
-    slurm_rest_token,
-    override_settings_factory,
+    use_slurm_rest_token,
     reset_permissions,
     valid_user_id,
     fractal_job_id_mock,
 ):
     res, prof = slurm_rest_resource_profile_db[:]
-    override_settings_factory(FRACTAL_SLURM_REST_TOKEN=slurm_rest_token())
+    use_slurm_rest_token()
     _, history_unit_ids, wftask_id = history_mock_for_multisubmit
 
     with _get_runner(
@@ -214,8 +209,7 @@ async def test_rest_submit_shutdown(
     fractal_ssh,
     history_mock_for_submit,
     slurm_rest_resource_profile_db: tuple[Resource, Profile],
-    slurm_rest_token,
-    override_settings_factory,
+    use_slurm_rest_token,
     run_in_container,
     reset_permissions,
     valid_user_id,
@@ -225,7 +219,7 @@ async def test_rest_submit_shutdown(
     A shutdown while the SLURM job runs cancels it through `slurmrestd`.
     """
     res, prof = slurm_rest_resource_profile_db[:]
-    override_settings_factory(FRACTAL_SLURM_REST_TOKEN=slurm_rest_token())
+    use_slurm_rest_token()
     slurm_job_ids = []
 
     with _get_runner(
@@ -292,15 +286,14 @@ def test_rest_api_version_not_served(
     tmp777_path,
     fractal_ssh,
     slurm_rest_resource_profile_objects: tuple[Resource, Profile],
-    slurm_rest_token,
-    override_settings_factory,
+    use_slurm_rest_token,
 ):
     """
     If the configured API version is not served, the runner fails at start
     and lists the supported versions that `slurmrestd` serves.
     """
     res, prof = slurm_rest_resource_profile_objects[:]
-    override_settings_factory(FRACTAL_SLURM_REST_TOKEN=slurm_rest_token())
+    use_slurm_rest_token()
     rest = res.jobs_runner_config["rest"] | dict(api_version="v0.0.44")
     res.jobs_runner_config = res.jobs_runner_config | dict(rest=rest)
 

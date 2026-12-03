@@ -20,7 +20,7 @@ async def test_workflow_with_non_python_task_slurm_rest(
     workflow_factory,
     task_factory,
     slurm_rest_resource_profile_db,
-    slurm_rest_token,
+    use_slurm_rest_token,
     override_settings_factory,
 ):
     """
@@ -28,10 +28,8 @@ async def test_workflow_with_non_python_task_slurm_rest(
     `slurm_rest` resource: from the API to `SlurmRestRunner` and the real
     `slurmrestd` of the SLURM container.
     """
-    override_settings_factory(
-        FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_REST,
-        FRACTAL_SLURM_REST_TOKEN=slurm_rest_token(),
-    )
+    override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_REST)
+    use_slurm_rest_token()
     resource, profile = slurm_rest_resource_profile_db[:]
 
     app.state.fractal_ssh_list = FractalSSHList()

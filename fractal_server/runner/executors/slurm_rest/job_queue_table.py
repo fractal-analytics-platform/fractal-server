@@ -132,7 +132,6 @@ def get_job_queue_table(
     *,
     rest_config: SlurmRestConfig,
     user_id: int,
-    profile_username: str,
     scope: Literal["all", "user", "accounts"],
     slurm_accounts: list[str],
 ) -> str:
@@ -143,16 +142,13 @@ def get_job_queue_table(
     Args:
         rest_config: `slurmrestd` connection of the resource.
         user_id: Fractal user.
-        profile_username: SSH user of the profile.
         scope:
             `user`: jobs of the SLURM user of the token; `accounts`: jobs of
             the `slurm_accounts` (all jobs if there are none); `all`: all
             jobs.
         slurm_accounts: SLURM accounts of the Fractal user.
     """
-    token_provider = get_token_provider(
-        user_id=user_id, profile_username=profile_username
-    )
+    token_provider = get_token_provider(user_id=user_id)
     client = SlurmRestClient(
         base_url=rest_config.url,
         username=token_provider.slurm_username,

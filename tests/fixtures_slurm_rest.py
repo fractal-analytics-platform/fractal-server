@@ -11,23 +11,24 @@ IP), and is signed by a test CA, whose public certificate is copied in
 signed with a fixed test-only key of the container.
 """
 
-import base64
-import hashlib
-import hmac
-import json
 import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import jwt
 import pytest
 
+from fractal_server.runner.executors.slurm_rest import runner as runner_module
 from fractal_server.runner.executors.slurm_rest.client import SlurmRestClient
 from fractal_server.runner.executors.slurm_rest.client import SlurmRestError
+from fractal_server.runner.executors.slurm_rest.token import SlurmTokenError
 
 SLURM_REST_URL = "https://localhost:6820"
 SLURM_REST_API_VERSION = "v0.0.40"
-# Test-only HS256 key of the container (`/etc/slurm/jwt_hs256.key`)
+# Test-only HS256 key
+# NOTE: must match the one hard-coded in the fractal-containers
+# image (`/etc/slurm/jwt_hs256.key`), do not change it here alone!
 SLURM_REST_JWT_KEY = b"fractal-containers-test-only-jwt-key"
 
 
@@ -36,23 +37,12 @@ def make_slurm_rest_token(username: str, lifespan: int = 3600) -> str:
     SLURM token (HS256 JWT, as made by `scontrol token`) for a user of the
     container.
     """
-
-    def _b64(data: bytes) -> bytes:
-        return base64.urlsafe_b64encode(data).rstrip(b"=")
-
     now = int(time.time())
-    header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    payload = _b64(
-        json.dumps(
-            {"sun": username, "iat": now, "exp": now + lifespan}
-        ).encode()
+    return jwt.encode(
+        {"sun": username, "iat": now, "exp": now + lifespan},
+        SLURM_REST_JWT_KEY,
+        algorithm="HS256",
     )
-    signature = _b64(
-        hmac.new(
-            SLURM_REST_JWT_KEY, header + b"." + payload, hashlib.sha256
-        ).digest()
-    )
-    return (header + b"." + payload + b"." + signature).decode()
 
 
 @pytest.fixture
@@ -80,6 +70,41 @@ def slurm_rest_token(ssh_username: str) -> Callable[..., str]:
         return make_slurm_rest_token(username=username, lifespan=lifespan)
 
     return _token
+
+
+class FixedTokenProvider:
+    """
+    A fixed SLURM token for all Fractal users, never refreshed.
+    """
+
+    def __init__(self, *, token: str, slurm_username: str) -> None:
+        self.slurm_username = slurm_username
+        self._token = token
+
+    def get_token(self, force_refresh: bool = False) -> str:
+        if force_refresh:
+            raise SlurmTokenError("slurmrestd rejected the fixed test token.")
+        return self._token
+
+
+@pytest.fixture
+def use_slurm_rest_token(
+    monkeypatch, slurm_rest_token: Callable[..., str], ssh_username: str
+) -> Callable[..., None]:
+    """
+    Make `SlurmRestRunner` use a container token for `username` (default: the
+    SSH user), instead of the SSO token of the Fractal user.
+    """
+
+    def _use(username: str = ssh_username) -> None:
+        provider = FixedTokenProvider(
+            token=slurm_rest_token(username), slurm_username=username
+        )
+        monkeypatch.setattr(
+            runner_module, "get_token_provider", lambda **_: provider
+        )
+
+    return _use
 
 
 @pytest.fixture

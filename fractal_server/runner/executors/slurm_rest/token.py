@@ -7,29 +7,22 @@ token and refresh token of the identity provider in the `oauthaccount`
 table. When `slurmrestd` trusts the identity provider (`AuthAltTypes=auth/jwt`
 with a `jwks` file and `userclaimfield=sub`), this access token is a valid
 SLURM token for the user whose name is the `sub` claim.
-
-For development only, a fixed token can be set instead
-(`FRACTAL_SLURM_REST_TOKEN`).
 """
 
 import asyncio
-import base64
-import json
 import time
 from typing import Any
 from typing import Protocol
 
 import httpx
-from httpx_oauth.oauth2 import BaseOAuth2
+import jwt
 from httpx_oauth.oauth2 import OAuth2Error
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlmodel import select
 
 from fractal_server.app.db import get_sync_db
 from fractal_server.app.models import OAuthAccount
-from fractal_server.config import OAuthSettings
 from fractal_server.config import get_oauth_settings
-from fractal_server.config import get_settings
 from fractal_server.logger import set_logger
 from fractal_server.syringe import Inject
 
@@ -54,29 +47,26 @@ def jwt_claims(token: str) -> dict[str, Any]:
     """
     Claims of a JWT, without verifying its signature (`{}` if not a JWT).
     """
-    parts = token.split(".")
-    if len(parts) != 3:
-        return {}
-    payload = parts[1]
     try:
-        return json.loads(
-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-        )
-    except ValueError:
+        return jwt.decode(token, options={"verify_signature": False})
+    except jwt.PyJWTError:
         return {}
 
 
 def check_token_user(token: str, slurm_username: str) -> None:
     """
-    Fail if the token is a JWT for a user other than `slurm_username`.
+    Fail unless the token is a JWT whose `sub` claim is `slurm_username`.
 
-    `slurmrestd` runs the request as the user in the token (`sub` for
-    identity-provider tokens, `sun` for Slurm-issued ones), not as the
-    one in the `X-SLURM-USER-NAME` header.
+    `slurmrestd` runs the request as the user in the token, not as the one
+    in the `X-SLURM-USER-NAME` header.
     """
-    claims = jwt_claims(token)
-    token_user = claims.get("sub", claims.get("sun"))
-    if token_user is not None and token_user != slurm_username:
+    token_user = jwt_claims(token).get("sub")
+    if token_user is None:
+        raise SlurmTokenError(
+            "SSO access token is not a JWT with a `sub` claim, so slurmrestd "
+            "cannot use it."
+        )
+    if token_user != slurm_username:
         raise SlurmTokenError(
             f"Token user '{token_user}' differs from the SLURM user "
             f"'{slurm_username}'."
@@ -87,27 +77,6 @@ def _expires_at(account: OAuthAccount) -> int | None:
     if account.expires_at is not None:
         return account.expires_at
     return jwt_claims(account.access_token).get("exp")
-
-
-def _get_oauth_client(oauth_settings: OAuthSettings) -> BaseOAuth2:
-    """
-    Same OAuth client as in `get_oauth_router`, which is not reused so that
-    `fractal_server.app.routes` is not modified.
-    """
-    # TODO: small refactor in oauth.py to remove the need of this copied code
-
-    # Imported here, to avoid loading the API routes in the runner modules
-    from fractal_server.app.routes.auth.oauth import _create_client_github
-    from fractal_server.app.routes.auth.oauth import _create_client_google
-    from fractal_server.app.routes.auth.oauth import _create_client_oidc
-
-    match oauth_settings.OAUTH_CLIENT_NAME:
-        case "google":
-            return _create_client_google(oauth_settings)
-        case "github":
-            return _create_client_github(oauth_settings)
-        case _:
-            return _create_client_oidc(oauth_settings)
 
 
 def _is_invalid_grant(response: httpx.Response | None) -> bool:
@@ -125,10 +94,13 @@ def _is_invalid_grant(response: httpx.Response | None) -> bool:
 
 
 def _refresh_with_identity_provider(refresh_token: str) -> dict[str, Any]:
+    # Imported here, to avoid loading the API routes in the runner modules
+    from fractal_server.app.routes.auth.oauth import create_oauth_client
+
     oauth_settings = Inject(get_oauth_settings)
     if not oauth_settings.is_set:
         raise SlurmTokenError("OAuth client is not configured.")
-    client = _get_oauth_client(oauth_settings)
+    client = create_oauth_client(oauth_settings)
     # The runner runs in a worker thread, without a running event loop
     return asyncio.run(client.refresh_token(refresh_token))
 
@@ -178,6 +150,16 @@ class SsoTokenProvider(TokenProvider):
 
     def get_token(self, force_refresh: bool = False) -> str:
         """
+        Return a usable token, refreshing it if needed.
+
+        Steps, all in one database transaction:
+
+        1. Read the account row without lock; if its token is usable, use it.
+        2. Else lock the row and read it again, if no other runner refreshed it
+           in the meantime, proceed to refresh the token.
+        3. Commit: this saves the new tokens and releases the lock. If any
+           step raises, closing the session rolls back and releases it.
+
         Args:
             force_refresh:
                 If `True`, the last returned token was rejected: return a
@@ -216,9 +198,17 @@ class SsoTokenProvider(TokenProvider):
         return token
 
     def _get_account(self, db: Session, *, lock: bool) -> OAuthAccount:
+        """
+        Read the user's only OAuth account.
+
+        With `lock=True`, the row is locked when the query runs, and stays
+        locked until the transaction ends (commit or rollback in `get_token`).
+
+        Raises:
+            SlurmTokenError: The user has no OAuth account, or several.
+        """
         stm = select(OAuthAccount).where(OAuthAccount.user_id == self.user_id)
         if lock:
-            # `populate_existing`: reload the row already in the session
             stm = stm.with_for_update().execution_options(
                 populate_existing=True
             )
@@ -237,6 +227,16 @@ class SsoTokenProvider(TokenProvider):
         return accounts[0]
 
     def _refresh(self, db: Session, account: OAuthAccount) -> None:
+        """
+        Get new tokens from the identity provider and write them to
+        `account`.
+
+        Must be called with the account row locked (see `get_token`). Changes
+        are flushed, the caller commits them which also releases the lock.
+
+        Raises:
+            SlurmTokenError: No refresh token, or the refresh failed.
+        """
         if account.refresh_token is None:
             raise SlurmTokenError(
                 f"SSO token of user {self.user_id} expired and cannot be "
@@ -272,59 +272,8 @@ class SsoTokenProvider(TokenProvider):
         )
 
 
-class StaticTokenProvider(TokenProvider):
+def get_token_provider(*, user_id: int) -> TokenProvider:
     """
-    Development only: a fixed token, from `FRACTAL_SLURM_REST_TOKEN`, used
-    for all Fractal users. It cannot be refreshed. The SLURM user is the
-    token user (`sub` or `sun` claim), else `default_username`.
+    Token provider of a Fractal user (tests replace it with a fixed token).
     """
-
-    def __init__(self, *, token: str, default_username: str) -> None:
-        claims = jwt_claims(token)
-        self.slurm_username: str = claims.get(
-            "sub", claims.get("sun", default_username)
-        )
-        self._token = token
-
-    def get_token(self, force_refresh: bool = False) -> str:
-        if force_refresh:
-            raise SlurmTokenError(
-                "slurmrestd rejected FRACTAL_SLURM_REST_TOKEN (expired?)."
-            )
-        return self._token
-
-
-def get_token_provider(
-    *,
-    user_id: int,
-    profile_username: str,
-) -> TokenProvider:
-    """
-    SSO token provider of the user, unless the development-only
-    `FRACTAL_SLURM_REST_TOKEN` override is set.
-
-    Args:
-        user_id: Fractal user.
-        profile_username:
-            SSH user; also the SLURM user of `FRACTAL_SLURM_REST_TOKEN`, if
-            the token has no user claim.
-    """
-    settings = Inject(get_settings)
-    provider: TokenProvider
-    if settings.FRACTAL_SLURM_REST_TOKEN is not None:
-        provider = StaticTokenProvider(
-            token=settings.FRACTAL_SLURM_REST_TOKEN.get_secret_value(),
-            default_username=profile_username,
-        )
-        logger.warning(
-            "FRACTAL_SLURM_REST_TOKEN is set: all SLURM requests use this "
-            f"token, as SLURM user '{provider.slurm_username}' (development "
-            "only, do not use in deployments)."
-        )
-    else:
-        provider = SsoTokenProvider(user_id=user_id)
-    logger.info(
-        f"SLURM user for {user_id=}: {provider.slurm_username} "
-        f"(ssh user={profile_username})."
-    )
-    return provider
+    return SsoTokenProvider(user_id=user_id)
