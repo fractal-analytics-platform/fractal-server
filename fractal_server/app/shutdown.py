@@ -26,7 +26,7 @@ def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
         .where(JobV2.status == JobStatusType.SUBMITTED)
     )
 
-    with get_sync_db() as session:
+    with next(get_sync_db()) as session:
         # Write shutdown file for all jobs
         job_objects = (session.execute(stm_objects)).scalars().all()
         for job in job_objects:
