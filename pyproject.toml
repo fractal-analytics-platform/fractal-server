@@ -93,8 +93,6 @@ wheel-exclude = ["tmp*", "fractal_server/data_migrations/old", "fractal_server/d
 asyncio_mode = "auto"
 filterwarnings = [
     "error",
-    # "error::RuntimeWarning",
-    # "error::pytest.PytestUnraisableExceptionWarning",
     'ignore:This is a dummy harmless warning',
 ]
 markers = ["container", "ssh", "fails_on_macos", "oauth", "basic_auth"]
