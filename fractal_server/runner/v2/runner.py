@@ -18,6 +18,7 @@ from fractal_server.app.models.v2 import Resource
 from fractal_server.app.models.v2 import TaskGroupV2
 from fractal_server.app.models.v2 import WorkflowTaskV2
 from fractal_server.app.schemas.v2 import HistoryUnitStatus
+from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.app.schemas.v2 import TaskDump
 from fractal_server.app.schemas.v2 import TaskGroupDump
 from fractal_server.app.schemas.v2 import TaskGroupOriginEnum
@@ -102,7 +103,7 @@ def _add_pre_submission_cmd(
     `get_runner_config` is returned unchanged.
     """
     if (
-        resource.type != "slurm_ssh"
+        resource.type != ResourceType.SLURM_SSH
         or task_group_origin != TaskGroupOriginEnum.APPTAINER
         or not resource.tasks_apptainer_config
         or not resource.tasks_apptainer_config.get("pre_submission_cmd")
