@@ -17,7 +17,7 @@
 * Testing:
     * Add script to generate the pixi version of `fractal-tasks-mock` (\#3519).
 * Dependencies:
-    * Bump lock (\#3521).
+    * Bump lock (\#3521, 765577f31c).
     * Bump `httpx` to 0.29 (\#3521).
 
 # 2.28.0
