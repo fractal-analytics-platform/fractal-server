@@ -144,7 +144,7 @@ async def test_orm_model_to_dict_to_json_uuid_and_path_in_json_column(
     task_factory,
     workflowtask_factory,
     job_factory,
-    db_sync,
+    db,
     MockCurrentUser,
 ):
     """
@@ -174,9 +174,9 @@ async def test_orm_model_to_dict_to_json_uuid_and_path_in_json_column(
         workflowtask_dump={"id": some_uuid, "path": Path("/tmp/foo/bar")},
     )
 
-    db_sync.add(hr)
-    db_sync.commit()
-    db_sync.refresh(hr)
+    db.add(hr)
+    await db.commit()
+    await db.refresh(hr)
     debug(hr)
 
     dumped = json.loads(json_dumps(orm_model_to_dict(hr)))
