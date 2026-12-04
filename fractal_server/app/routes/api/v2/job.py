@@ -278,45 +278,33 @@ async def get_squeue(
         db=db,
     )
 
-    if resource.type in [ResourceType.SLURM_SSH, ResourceType.SLURM_SUDO]:
-        # `squeue` command, over SSH (`slurm_ssh`) or locally (`slurm_sudo`)
-        flags = ""
-        if scope == "user":
-            flags = f"--user {profile.username}"
-        elif scope == "accounts" and len(user.slurm_accounts) > 0:
-            flags = f"--accounts={','.join(user.slurm_accounts)}"
-        command = (
-            f"squeue {flags} --format="
-            f'"%.12i %.9P %.24j %.14u %.14a %.11T %.12M %.6D %.4C %.10m %R"'
-        )
-        try:
-            if resource.type == ResourceType.SLURM_SSH:
-                # SLURM SSH
-                with SingleUseFractalSSH(
-                    ssh_config=SSHConfig(
-                        host=resource.host,
-                        user=profile.username,
-                        key_path=profile.ssh_key_path,
-                    ),
-                    logger_name=logger.name,
-                ) as fractal_ssh:
-                    out = fractal_ssh.run_command(cmd=command)
-            else:
-                # SLURM SUDO
-                out = execute_command_sync(command=command)
-        except Exception as e:
-            logger.error(
-                f"Cannot execute squeue command. Original error: {str(e)}"
-            )
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Error executing squeue command - please retry later.",
-            )
-    else:
-        # SLURM REST
-        # Jobs run as the SLURM user of the token, possibly different from
-        # `profile.username`: query `slurmrestd` with the user's token
-        try:
+    flags = ""
+    if scope == "user":
+        flags = f"--user {profile.username}"
+    elif scope == "accounts" and len(user.slurm_accounts) > 0:
+        flags = f"--accounts={','.join(user.slurm_accounts)}"
+    command = (
+        f"squeue {flags} --format="
+        f'"%.12i %.9P %.24j %.14u %.14a %.11T %.12M %.6D %.4C %.10m %R"'
+    )
+
+    try:
+        if resource.type == ResourceType.SLURM_SSH:
+            with SingleUseFractalSSH(
+                ssh_config=SSHConfig(
+                    host=resource.host,
+                    user=profile.username,
+                    key_path=profile.ssh_key_path,
+                ),
+                logger_name=logger.name,
+            ) as fractal_ssh:
+                out = fractal_ssh.run_command(cmd=command)
+        elif resource.type == ResourceType.SLURM_SUDO:
+            out = execute_command_sync(command=command)
+        else:
+            # SLURM REST: jobs run as the SLURM user of the token (possibly
+            # not `profile.username`), so `slurmrestd` is queried with the
+            # user's token and `scope` is applied to its response
             out = await asyncio.to_thread(
                 get_job_queue_table,
                 rest_config=JobRunnerConfigSLURMRest(
@@ -326,16 +314,16 @@ async def get_squeue(
                 scope=scope,
                 slurm_accounts=user.slurm_accounts,
             )
-        except SlurmTokenError as e:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(e),
-            )
-        except Exception as e:
-            logger.error(f"Cannot query slurmrestd. Original error: {str(e)}")
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Error querying SLURM jobs - please retry later.",
-            )
+    except SlurmTokenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Cannot execute squeue command. Original error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Error executing squeue command - please retry later.",
+        )
 
     return PlainTextResponse(content=out)

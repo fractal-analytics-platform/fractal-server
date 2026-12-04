@@ -245,7 +245,7 @@ async def test_run_squeue_slurm_rest(
         ),
         (
             SlurmRestError("GET /jobs -> HTTP 502: []", status=502),
-            "Error querying SLURM jobs - please retry later.",
+            "Error executing squeue command - please retry later.",
         ),
     ],
 )
