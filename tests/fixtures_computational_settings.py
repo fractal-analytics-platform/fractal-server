@@ -288,6 +288,22 @@ def slurm_rest_resource_profile_objects(
 
 
 @pytest.fixture(scope="function")
+def slurm_rest_resource_profile_fake_objects(
+    slurm_ssh_resource_profile_fake_objects: tuple[Resource, Profile],
+) -> tuple[Resource, Profile]:
+    """
+    This fixture does not require an active SSH service on a container.
+    """
+    return _slurm_rest_from_slurm_ssh(
+        *slurm_ssh_resource_profile_fake_objects,
+        rest={
+            "url": "https://slurmrestd.example.org",
+            "api_version": "v0.0.44",
+        },
+    )
+
+
+@pytest.fixture(scope="function")
 def local_resource_profile_db(
     db_sync: Session,
     local_resource_profile_objects: tuple[Resource, Profile],
@@ -345,6 +361,19 @@ def slurm_rest_resource_profile_db(
     slurm_rest_resource_profile_objects: tuple[Resource, Profile],
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_rest_resource_profile_objects[:]
+    return _add_resource_profile_to_db(
+        res=res,
+        prof=prof,
+        db_sync=db_sync,
+    )
+
+
+@pytest.fixture(scope="function")
+def slurm_rest_resource_profile_fake_db(
+    db_sync: Session,
+    slurm_rest_resource_profile_fake_objects: tuple[Resource, Profile],
+) -> tuple[Resource, Profile]:
+    res, prof = slurm_rest_resource_profile_fake_objects[:]
     return _add_resource_profile_to_db(
         res=res,
         prof=prof,
