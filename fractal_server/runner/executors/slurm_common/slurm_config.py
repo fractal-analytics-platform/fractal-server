@@ -10,6 +10,7 @@ from pydantic import ConfigDict
 from pydantic import Field
 
 from fractal_server.logger import set_logger
+from fractal_server.types import NonEmptyStr
 
 logger = set_logger(__name__)
 
@@ -65,6 +66,11 @@ class SlurmConfig(BaseModel):
             Key-value pairs to be included as `export`-ed variables in SLURM
             submission script, after prepending values with the user's cache
             directory.
+        needs_gpu: Whether the task needs a GPU.
+        pre_submission_cmd:
+            Command to run right before `sbatch`, within the same shell (e.g.
+            `module load apptainer`). If set, `sbatch` is run from within a
+            wrapper script.
 
     """
 
@@ -92,12 +98,17 @@ class SlurmConfig(BaseModel):
     nodes: int | None = None
     exclude: str | None = None
 
+    needs_gpu: bool = False
+
     # Free-field attribute for extra lines to be added to the SLURM job
     # preamble
     extra_lines: list[str] = Field(default_factory=list)
 
     # Variables that will be `export`ed in the SLURM submission script
     user_local_exports: dict[str, str] = Field(default_factory=dict)
+
+    # Command to run before `sbatch`, in the same shell
+    pre_submission_cmd: NonEmptyStr | None = None
 
     # Metaparameters needed to combine multiple tasks in each SLURM job
     tasks_per_job: int | None = None
