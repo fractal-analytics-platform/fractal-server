@@ -69,13 +69,13 @@ def retry(func):
             self.logger.warning(f"Now retry {func.__name__}")
             return func(*args, **kwargs)
         except OSError as e:
-            self.logger.warning(f"OSError {e}")
-            if "Socket is closed" in str(e):
-                self.logger.warning("Now refresh connection")
-                self.refresh_connection()
-                self.logger.warning(f"Now retry {func.__name__}")
-                return func(*args, **kwargs)
-            raise e
+            if "Socket is closed" not in str(e):
+                raise e
+            self.logger.warning(f"Error type: {e.__class__.__name__}, {e}")
+            self.logger.warning("Now refresh connection")
+            self.refresh_connection()
+            self.logger.warning(f"Now retry {func.__name__}")
+            return func(*args, **kwargs)
 
     return func_with_retry
 
@@ -418,8 +418,8 @@ class FractalSSH:
             self.logger.debug("STDERR:")
             self.logger.debug(res.stderr)
             return res.stdout
-        # Case 2: Command fails with a known `paramiko` error
-        except (NoValidConnectionsError, SSHException) as e:
+        # Case 2: Command fails with a known error and it may be retried
+        except (NoValidConnectionsError, SSHException, OSError) as e:
             raise e
         except UnexpectedExit as e:
             # Case 3: Command fails with an actual error
