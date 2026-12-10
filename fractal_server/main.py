@@ -3,10 +3,11 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from itertools import chain
-from typing import AsyncIterator
 
 from fastapi import FastAPI
 from fastapi import Request
+from sqlalchemy import func
+from sqlalchemy import select
 from starlette.responses import JSONResponse
 from starlette.types import Message
 from starlette.types import Receive
@@ -14,6 +15,9 @@ from starlette.types import Scope
 from starlette.types import Send
 
 from fractal_server import __VERSION__
+from fractal_server.app.db import DB
+from fractal_server.app.models import JobV2
+from fractal_server.app.schemas.v2 import JobStatusType
 from fractal_server.app.schemas.v2 import is_ssh_resource_type
 from fractal_server.exceptions import HTTPExceptionWithData
 
@@ -29,6 +33,31 @@ from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
 from .syringe import Inject
+
+
+async def _check_submitted_jobs(logger_name: str) -> None:
+    """
+    Emit a warning if there are submitted jobs.
+    """
+    _logger = get_logger(logger_name=logger_name)
+    try:
+        stm = select(func.count(JobV2.id)).where(
+            JobV2.status == JobStatusType.SUBMITTED
+        )
+        async for db in DB.get_async_db():
+            res = await db.execute(stm)
+            num_jobs = res.scalar_one()
+        if num_jobs > 0:
+            _logger.warning(
+                f"There are {num_jobs} submitted job(s) at startup."
+            )
+    except Exception as e:
+        _error = str(e).splitlines()[0]
+        _logger.warning(
+            "Unexpected error in `_check_submitted_jobs`, "
+            "is the database reachable? "
+            f"Original error: {_error}"
+        )
 
 
 def collect_routers(app: FastAPI) -> None:
@@ -77,11 +106,12 @@ def check_settings(logger_name: str) -> None:
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator:
+async def lifespan(app: FastAPI):
     app.state.jobs = []
-    logger_startup = set_logger("lifespan.startup")
+    logger_name = "lifespan.startup"
+    logger_startup = set_logger(logger_name=logger_name)
     logger_startup.info(f"START (fractal-server {__VERSION__})")
-    check_settings(logger_name="lifespan.startup")
+    check_settings(logger_name=logger_name)
     settings = Inject(get_settings)
 
     if is_ssh_resource_type(settings.FRACTAL_RUNNER_BACKEND):
@@ -95,6 +125,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator:
         )
     else:
         app.state.fractal_ssh_list = None
+
+    await _check_submitted_jobs(logger_name=logger_name)
 
     config_uvicorn_loggers()
     logger_startup.info("END")
@@ -117,7 +149,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator:
         f"Current worker with pid {os.getpid()} is shutting down. "
         f"Current jobs: {app.state.jobs=}"
     )
-    if _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND):
+    if (
+        _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
+        and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
+    ):
         try:
             await cleanup_after_shutdown(
                 jobs=app.state.jobs,
@@ -130,7 +165,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator:
                 f"Original error: {e}"
             )
     else:
-        logger_teardown.info("Shutdown not available for this backend runner.")
+        logger_teardown.info(
+            "Skipping shutdown of existing jobs "
+            f"(runner: {settings.FRACTAL_RUNNER_BACKEND}, "
+            "FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN: "
+            f"{settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN})"
+        )
+
+    logger_teardown.info(
+        "Database-connection pool status (before disposal): "
+        f"{DB.engine_sync().pool.status()}"
+    )
+    logger_teardown.info("Now dispose of the pool of sync/async engines.")
+    DB.engine_sync().dispose()
+    await DB.engine_async().dispose()
+    logger_teardown.info(
+        "Database-connection pool status (after disposal): "
+        f"{DB.engine_sync().pool.status()}"
+    )
 
     logger_teardown.info("END")
     reset_logger_handlers(logger_teardown)
@@ -143,6 +195,7 @@ def _endpoint_has_background_task(method: str, path: str) -> bool:
     has_background_task = (method == "POST") and (
         "/job/submit/" in path
         or "/task/collect/pi" in path  # "/pip" and "/pixi"
+        or "/task/collect/apptainer/" in path
         or ("/task-group/" in path and "core" not in path)
     )
     return has_background_task
@@ -213,7 +266,7 @@ def start_application() -> FastAPI:
 
     settings = Inject(get_settings)
 
-    # Load logging configuration from YAML
+    # Load logging configuration from JSON
     if settings.LOG_CONFIG_FILE is not None:
         _load_logging_config(settings.LOG_CONFIG_FILE)
 
