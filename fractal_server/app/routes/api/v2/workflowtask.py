@@ -33,6 +33,28 @@ from ._aux_functions_tasks import _get_task_read_access
 router = APIRouter()
 
 
+def _check_needs_gpu_unchanged(
+    wftask: WorkflowTaskV2,
+    wftask_update: WorkflowTaskUpdate,
+) -> None:
+    """
+    Check that the update does not change `needs_gpu` in the wftask metas.
+    """
+    update = wftask_update.model_dump(exclude_unset=True)
+    for kind in ("non_parallel", "parallel"):
+        if f"meta_{kind}" not in update:
+            continue
+        old_meta = getattr(wftask, f"meta_{kind}") or {}
+        new_meta = update[f"meta_{kind}"] or {}
+        if old_meta.get("needs_gpu", MISSING) != new_meta.get(
+            "needs_gpu", MISSING
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Cannot change `needs_gpu` in `meta_{kind}`.",
+            )
+
+
 @router.post(
     "/project/{project_id}/workflow/{workflow_id}/wftask/",
     response_model=list[WorkflowTaskRead],
@@ -212,16 +234,10 @@ async def update_workflowtask(
             ),
         )
 
-    # `needs_gpu` cannot be patched
     task_group = await db.get(TaskGroupV2, db_wf_task.task.taskgroupv2_id)
-    is_apptainer = task_group.origin == TaskGroupOriginEnum.APPTAINER
-    if is_apptainer and (
-        "needs_gpu" in (workflow_task_update.meta_non_parallel or {})
-        or "needs_gpu" in (workflow_task_update.meta_parallel or {})
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Cannot patch `needs_gpu` for an apptainer task.",
+    if task_group.origin == TaskGroupOriginEnum.APPTAINER:
+        _check_needs_gpu_unchanged(
+            wftask=db_wf_task, wftask_update=workflow_task_update
         )
 
     for key, value in workflow_task_update.model_dump(
@@ -237,13 +253,6 @@ async def update_workflowtask(
             if not actual_args:
                 actual_args = None
             setattr(db_wf_task, key, actual_args)
-        elif is_apptainer and key in ("meta_non_parallel", "meta_parallel"):
-            # Replace meta, but keep the existing `needs_gpu`
-            old_meta = getattr(db_wf_task, key) or {}
-            new_meta = value or {}
-            if "needs_gpu" in old_meta:
-                new_meta = new_meta | {"needs_gpu": old_meta["needs_gpu"]}
-            setattr(db_wf_task, key, new_meta or None)
         else:
             setattr(db_wf_task, key, value)
 
