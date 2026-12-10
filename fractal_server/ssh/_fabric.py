@@ -48,6 +48,15 @@ class SSHConfig(BaseModel):
 
 
 def retry_if_socket_error(func):
+    """
+    Decorator for `FractalSSH` methods to be retried.
+
+    For `paramiko` exceptions (`NoValidConnectionsError` or `SSHException`),
+    always retry the function once after calling `refresh_connection`.
+    For `OSError`, only retry if the error message includes "Socket is closed" -
+    to avoid a retry for unrelated errors.
+    """
+
     @wraps(func)
     def func_with_retry(*args, **kwargs):
         self = args[0]
@@ -57,6 +66,12 @@ def retry_if_socket_error(func):
             self.logger.warning(
                 f"Socket error type: {e.__class__.__name__}, {e}"
             )
+            self.logger.warning("Now refresh connection")
+            self.refresh_connection()
+            self.logger.warning(f"Now retry {func.__name__}")
+            return func(*args, **kwargs)
+        except SSHException as e:
+            self.logger.warning(f"SSHException: {e}")
             self.logger.warning("Now refresh connection")
             self.refresh_connection()
             self.logger.warning(f"Now retry {func.__name__}")
