@@ -418,9 +418,9 @@ class FractalSSH:
             self.logger.debug("STDERR:")
             self.logger.debug(res.stderr)
             return res.stdout
-        # Case 2: Command fails with a connection error
-        except NoValidConnectionsError as e:
-            raise NoValidConnectionsError(errors=e.errors)
+        # Case 2: Command fails with a known `paramiko` error
+        except (NoValidConnectionsError, SSHException) as e:
+            raise e
         except UnexpectedExit as e:
             # Case 3: Command fails with an actual error
             error_msg = (
