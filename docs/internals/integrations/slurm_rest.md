@@ -1,6 +1,6 @@
 # SLURM REST runner
 
-For `slurm_rest` resources, `SlurmRestRunner` (a subclass of `SlurmSSHRunner`) submits, polls and cancels SLURM jobs through [`slurmrestd`](https://slurm.schedmd.com/rest.html) over HTTPS, with the SSO token of the Fractal user, instead of running `sbatch`, `squeue` and `scancel` over SSH. SSH (as `Profile.username`) is still used for everything else (version checks, `mkdir`, fetching outputs).
+For `slurm_rest` resources, `SlurmRestRunner` (a subclass of `SlurmSSHRunner`) submits, polls and cancels SLURM jobs through [`slurmrestd`](https://slurm.schedmd.com/rest.html) over HTTPS, with the SSO token of the Fractal user, instead of running `sbatch`, `squeue` and `scancel` over SSH. SSH (as `Profile.username`, the SSH user of the profile) is still used for everything else (version checks, `mkdir`, fetching outputs, and task collection via pip, wheel and pixi).
 
 `GET /api/v2/job/squeue/` also goes through `slurmrestd` (`GET /jobs`, with the user's token) and returns a table with the same columns as `squeue`; `scope=user` shows the jobs of the SLURM user (the SSO `sub`, not `Profile.username`).
 
