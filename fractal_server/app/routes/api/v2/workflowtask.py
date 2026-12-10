@@ -212,8 +212,17 @@ async def update_workflowtask(
             ),
         )
 
+    # `needs_gpu` cannot be patched
     task_group = await db.get(TaskGroupV2, db_wf_task.task.taskgroupv2_id)
     is_apptainer = task_group.origin == TaskGroupOriginEnum.APPTAINER
+    if is_apptainer and (
+        "needs_gpu" in (workflow_task_update.meta_non_parallel or {})
+        or "needs_gpu" in (workflow_task_update.meta_parallel or {})
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Cannot patch `needs_gpu` for an apptainer task.",
+        )
 
     for key, value in workflow_task_update.model_dump(
         exclude_unset=True
@@ -229,17 +238,11 @@ async def update_workflowtask(
                 actual_args = None
             setattr(db_wf_task, key, actual_args)
         elif is_apptainer and key in ("meta_non_parallel", "meta_parallel"):
-            # For apptainer tasks, `--nv` is part of the task command, so the
-            # existing `needs_gpu` value cannot change and is always kept
-            needs_gpu = (getattr(db_wf_task, key) or {}).get("needs_gpu")
-            new_meta = dict(value or {})
-            if new_meta.pop("needs_gpu", needs_gpu) != needs_gpu:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="Cannot change `needs_gpu` for an apptainer task.",
-                )
-            if needs_gpu is not None:
-                new_meta["needs_gpu"] = needs_gpu
+            # Replace meta, but keep the existing `needs_gpu`
+            old_meta = getattr(db_wf_task, key) or {}
+            new_meta = value or {}
+            if "needs_gpu" in old_meta:
+                new_meta = new_meta | {"needs_gpu": old_meta["needs_gpu"]}
             setattr(db_wf_task, key, new_meta or None)
         else:
             setattr(db_wf_task, key, value)
