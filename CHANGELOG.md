@@ -4,7 +4,7 @@
 
 * Runner:
     * SLURM-SSH: when `squeue` fails due to an SSH error, return a placeholder status instead of an empty output, so that jobs are not wrongly marked as completed (\#3534).
-    * SLURM-SSH: retry `_fetch_artifacts` up to 5 times, refreshing the SSH connection between attempts (\#3534).
+    * SLURM-SSH: make up to 5 attempts in `_fetch_artifacts`, refreshing the SSH connection between attempts (\#3534).
 
 # 2.28.1
 
