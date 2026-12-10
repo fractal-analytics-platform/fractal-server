@@ -2,12 +2,14 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from pydantic import MISSING
 from sqlalchemy.exc import NoResultFound
 
 from fractal_server.app.db import get_sync_db
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
 from fractal_server.app.schemas.v2 import FractalUploadedFile
+from fractal_server.app.schemas.v2 import TaskCreate
 from fractal_server.app.schemas.v2 import TaskGroupActivityAction
 from fractal_server.app.schemas.v2 import TaskGroupActivityStatus
 from fractal_server.app.schemas.v2.manifest import ManifestV2
@@ -41,6 +43,24 @@ DEF_TEMPLATE_FILENAME = "apptainer_template.def"
 DEF_FILENAME = "apptainer.def"
 SIF_FILENAME = "image.sif"
 PIXI_LOCK_FILENAME = "pixi.lock"
+
+
+def _add_nv_flag_for_gpu_tasks(task_list: list[TaskCreate]) -> None:
+    """
+    Add `--nv` to `apptainer exec`, in-place, for tasks that need a GPU.
+    """
+    for task in task_list:
+        for kind in ("non_parallel", "parallel"):
+            command = getattr(task, f"command_{kind}")
+            if command is MISSING:
+                continue
+            meta = getattr(task, f"meta_{kind}") or {}
+            if interpret_as_bool(meta.get("needs_gpu", False)):
+                setattr(
+                    task,
+                    f"command_{kind}",
+                    command.replace(" exec ", " exec --nv ", 1),
+                )
 
 
 def collect_ssh_apptainer(
@@ -280,19 +300,7 @@ def collect_ssh_apptainer(
                         package_root=Path(package_root),
                         python_command=python_command,
                     )
-                    # Add `--nv` to `apptainer exec`, for tasks that need a GPU
-                    for task in task_list:
-                        for kind in ("non_parallel", "parallel"):
-                            command = getattr(task, f"command_{kind}")
-                            if command is None:
-                                continue
-                            meta = getattr(task, f"meta_{kind}") or {}
-                            if interpret_as_bool(meta.get("needs_gpu", False)):
-                                setattr(
-                                    task,
-                                    f"command_{kind}",
-                                    command.replace(" exec ", " exec --nv ", 1),
-                                )
+                    _add_nv_flag_for_gpu_tasks(task_list)
                     logger.info("_prepare_tasks_metadata - end")
 
                     logger.info("create_db_tasks_and_update_task_group - start")
