@@ -159,6 +159,17 @@ async def test_task_collection_apptainer_ssh(
         assert f" {sif_path} pixi run --as-is " in command
         assert f" /{SOURCE_DIR_NAME}/" in command
 
+        # `--nv` is only included for tasks that need a GPU
+        for _task in task_group.task_list:
+            for kind in ("non_parallel", "parallel"):
+                _command = getattr(_task, f"command_{kind}")
+                if _command is None:
+                    continue
+                needs_gpu = (getattr(_task, f"meta_{kind}") or {}).get(
+                    "needs_gpu", False
+                )
+                assert ("exec --nv " in _command) == needs_gpu
+
         # `PYTHONNOUSERSITE` is set by the image itself (`%environment`)
         stdout = fractal_ssh.run_command(
             cmd=f"/usr/bin/apptainer exec {sif_path} printenv PYTHONNOUSERSITE"

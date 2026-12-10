@@ -13,8 +13,10 @@ from fractal_server.app.db import AsyncSession
 from fractal_server.app.db import get_async_db
 from fractal_server.app.models import UserOAuth
 from fractal_server.app.models import WorkflowTaskV2
+from fractal_server.app.models.v2 import TaskGroupV2
 from fractal_server.app.routes.auth import get_api_guest
 from fractal_server.app.routes.auth import get_api_user
+from fractal_server.app.schemas.v2 import TaskGroupOriginEnum
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.app.schemas.v2 import WorkflowTaskCreate
 from fractal_server.app.schemas.v2 import WorkflowTaskRead
@@ -29,6 +31,28 @@ from ._aux_functions_tasks import _check_type_filters_compatibility
 from ._aux_functions_tasks import _get_task_read_access
 
 router = APIRouter()
+
+
+def _check_needs_gpu_unchanged(
+    wftask: WorkflowTaskV2,
+    wftask_update: WorkflowTaskUpdate,
+) -> None:
+    """
+    Check that the update does not change `needs_gpu` in the wftask metas.
+    """
+    update = wftask_update.model_dump(exclude_unset=True)
+    for kind in ("non_parallel", "parallel"):
+        if f"meta_{kind}" not in update:
+            continue
+        old_meta = getattr(wftask, f"meta_{kind}") or {}
+        new_meta = update[f"meta_{kind}"] or {}
+        if old_meta.get("needs_gpu", MISSING) != new_meta.get(
+            "needs_gpu", MISSING
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Cannot change `needs_gpu` in `meta_{kind}`.",
+            )
 
 
 @router.post(
@@ -208,6 +232,12 @@ async def update_workflowtask(
                 "`WorkflowTask.meta_parallel` if the associated Task is "
                 "non parallel."
             ),
+        )
+
+    task_group = await db.get(TaskGroupV2, db_wf_task.task.taskgroupv2_id)
+    if task_group.origin == TaskGroupOriginEnum.APPTAINER:
+        _check_needs_gpu_unchanged(
+            wftask=db_wf_task, wftask_update=workflow_task_update
         )
 
     for key, value in workflow_task_update.model_dump(
