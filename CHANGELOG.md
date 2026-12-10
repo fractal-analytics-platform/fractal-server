@@ -1,17 +1,28 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# Unreleased
+# 2.28.2 (unreleased)
 
-* Task collection:
+* SSH:
+    * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
+
+# 2.28.1
+
+> NOTE: Starting from this version, the app startup phase will emit a warning
+> if the database is not reachable.
+
+* App:
+    * Add warning about submitted jobs at startup (\#3520).
+* Task-groups lifecycle:
     * Add `TasksApptainerSettings.build_env_vars` (\#3515).
     * Support deactivation/reactivation of `apptainer` task groups (\#3516).
     * Make `TasksApptainerSettings.apptainer_bin` optional and add `TasksApptainerSettings.pre_submission_cmd` (\#3518).
-* SSH:
-    * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
+    * Replace original pixi version with default one upon task-group reactivation, if needed (\#3523).
+* Runner:
+    * Add `SlurmConfig.pre_submission_cmd`, to be run right before `sbatch` (\#3522).
 * Testing:
     * Add script to generate the pixi version of `fractal-tasks-mock` (\#3519).
 * Dependencies:
-    * Bump lock (\#3521).
+    * Bump lock (\#3521, 765577f31c).
     * Bump `httpx` to 0.29 (\#3521).
 
 # 2.28.0
