@@ -3,11 +3,12 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import delete
+from sqlalchemy import update
 from sqlalchemy.orm.attributes import flag_modified
-from sqlmodel import delete
-from sqlmodel import update
 
 from fractal_server.app.db import get_sync_db
+from fractal_server.app.models import orm_model_to_dict
 from fractal_server.app.models.v2 import AccountingRecord
 from fractal_server.app.models.v2 import DatasetV2
 from fractal_server.app.models.v2 import HistoryImageCache
@@ -17,8 +18,10 @@ from fractal_server.app.models.v2 import Resource
 from fractal_server.app.models.v2 import TaskGroupV2
 from fractal_server.app.models.v2 import WorkflowTaskV2
 from fractal_server.app.schemas.v2 import HistoryUnitStatus
+from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.app.schemas.v2 import TaskDump
 from fractal_server.app.schemas.v2 import TaskGroupDump
+from fractal_server.app.schemas.v2 import TaskGroupOriginEnum
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.images import SingleImage
 from fractal_server.images.status_tools import IMAGE_STATUS_KEY
@@ -30,6 +33,7 @@ from fractal_server.logger import get_logger
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.base_runner import BaseRunner
 from fractal_server.runner.v2.db_tools import update_status_of_history_run
+from fractal_server.tasks.config import TasksApptainerSettings
 from fractal_server.types import AttributeFilters
 
 from .db_tools import update_executor_error_log_safe
@@ -81,6 +85,41 @@ def get_origin_attribute_and_types(
         updated_attributes = copy(origin_image["attributes"])
         updated_types = copy(origin_image["types"])
     return updated_attributes, updated_types
+
+
+def _add_pre_submission_cmd(
+    *,
+    get_runner_config: GetRunnerConfigType,
+    task_group_origin: str,
+    resource: Resource,
+) -> GetRunnerConfigType:
+    """
+    Wrap `get_runner_config`, so that it also sets `pre_submission_cmd`.
+
+    For `apptainer` task groups, the `pre_submission_cmd` used for
+    `apptainer build` (e.g. `module load apptainer`) is set in the runner
+    configuration, so that it runs right before `sbatch` (and its effects on
+    the environment propagate to the SLURM job). For all other cases,
+    `get_runner_config` is returned unchanged.
+    """
+    if (
+        resource.type != ResourceType.SLURM_SSH
+        or task_group_origin != TaskGroupOriginEnum.APPTAINER
+        or not resource.tasks_apptainer_config
+        or not resource.tasks_apptainer_config.get("pre_submission_cmd")
+    ):
+        return get_runner_config
+
+    pre_submission_cmd = TasksApptainerSettings(
+        **resource.tasks_apptainer_config
+    ).pre_submission_cmd
+
+    def _get_runner_config(**kwargs):
+        runner_config = get_runner_config(**kwargs)
+        runner_config.pre_submission_cmd = pre_submission_cmd
+        return runner_config
+
+    return _get_runner_config
 
 
 def execute_tasks(
@@ -175,12 +214,12 @@ def execute_tasks(
         with next(get_sync_db()) as db:
             # Create dumps for workflowtask and taskgroup
             workflowtask_dump = dict(
-                **wftask.model_dump(exclude={"task"}),
-                task=TaskDump(**wftask.task.model_dump()).model_dump(),
+                **orm_model_to_dict(wftask, exclude={"task"}),
+                task=TaskDump(**orm_model_to_dict(wftask.task)).model_dump(),
             )
             task_group = db.get_one(TaskGroupV2, wftask.task.taskgroupv2_id)
             task_group_dump = TaskGroupDump(
-                **task_group.model_dump()
+                **orm_model_to_dict(task_group)
             ).model_dump()
             # Create HistoryRun
             history_run = HistoryRun(
@@ -244,6 +283,12 @@ def execute_tasks(
                     db_sync=db,
                 )
                 raise JobExecutionError(error_msg)
+            task_group = db.get_one(TaskGroupV2, task.taskgroupv2_id)
+            get_wrapped_runner_config = _add_pre_submission_cmd(
+                get_runner_config=get_runner_config,
+                task_group_origin=task_group.origin,
+                resource=resource,
+            )
 
         # TASK EXECUTION
         try:
@@ -259,7 +304,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     task_type=task.type,
@@ -273,7 +318,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     user_id=user_id,
@@ -290,7 +335,7 @@ def execute_tasks(
                     workflow_dir_local=workflow_dir_local,
                     workflow_dir_remote=workflow_dir_remote,
                     runner=runner,
-                    get_runner_config=get_runner_config,
+                    get_runner_config=get_wrapped_runner_config,
                     history_run_id=history_run_id,
                     dataset_id=dataset.id,
                     task_type=task.type,

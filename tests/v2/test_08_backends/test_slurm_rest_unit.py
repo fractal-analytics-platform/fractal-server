@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from fractal_server.app.models import orm_model_to_dict
 from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.app.schemas.v2 import ValidProfileSlurmRest
 from fractal_server.app.schemas.v2 import ValidResourceSlurmRest
@@ -19,7 +20,7 @@ from fractal_server.ssh._fabric import FractalSSHCommandError
 
 def test_slurm_rest_resource_schema(slurm_ssh_resource_profile_fake_objects):
     resource, profile = slurm_ssh_resource_profile_fake_objects
-    ssh_data = resource.model_dump(exclude={"id", "timestamp_created"})
+    ssh_data = orm_model_to_dict(resource, exclude={"id", "timestamp_created"})
     ssh_runner_config = ssh_data["jobs_runner_config"]
 
     def _data(**rest) -> dict:
@@ -38,7 +39,10 @@ def test_slurm_rest_resource_schema(slurm_ssh_resource_profile_fake_objects):
         url="https://example.org", api_version="v0.0.44", ca_bundle=None
     )
     ValidProfileSlurmRest(
-        **(profile.model_dump() | dict(resource_type=ResourceType.SLURM_REST))
+        **(
+            orm_model_to_dict(profile)
+            | dict(resource_type=ResourceType.SLURM_REST)
+        )
     )
 
     for url in ("http://example.org", "example.org", ""):

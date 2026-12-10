@@ -1,7 +1,7 @@
 """Add slurm_rest resource type
 
 Revision ID: 947db53046fd
-Revises: d4027db95431
+Revises: 59b6587244c9
 Create Date: 2026-11-10 16:47:06.362354
 
 """
@@ -10,7 +10,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "947db53046fd"
-down_revision = "d4027db95431"
+down_revision = "59b6587244c9"
 branch_labels = None
 depends_on = None
 
