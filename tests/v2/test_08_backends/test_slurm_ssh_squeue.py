@@ -72,7 +72,8 @@ async def test_run_squeue(
         # Write `shutdown_file`, as an indirect way to stop `main_thread`
         runner.shutdown_file.touch()
 
-        # Case 5: `FractalSSHConnectionError` results into empty stdout
+        # Case 5: SSH failure must return a placeholder, not empty stdout
+        # (empty stdout would mark all jobs as finished)
         runner.fractal_ssh.close()
         with Connection("localhost") as connection:
             runner.fractal_ssh = FractalSSH(
@@ -80,5 +81,5 @@ async def test_run_squeue(
             )
             squeue_stdout = runner.run_squeue(job_ids=[123])
             debug(squeue_stdout)
-            assert squeue_stdout == ""
+            assert "123 FRACTAL_STATUS_PLACEHOLDER" in squeue_stdout
         runner.fractal_ssh.close()

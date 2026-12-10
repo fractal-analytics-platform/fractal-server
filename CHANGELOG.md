@@ -1,5 +1,11 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# Unreleased
+
+* Runner:
+    * SLURM-SSH: when `squeue` fails due to an SSH error, return a placeholder status instead of an empty output, so that jobs are not wrongly marked as completed (\#3534).
+    * SLURM-SSH: make up to 5 attempts in `_fetch_artifacts`, refreshing the SSH connection between attempts (\#3534).
+
 # 2.28.1
 
 > NOTE: Starting from this version, the app startup phase will emit a warning
