@@ -47,7 +47,7 @@ class SSHConfig(BaseModel):
     key_path: str
 
 
-def retry_if_socket_error(func):
+def retry(func):
     """
     Decorator for `FractalSSH` methods to be retried.
 
@@ -238,7 +238,7 @@ class FractalSSH:
         """
         return self._connection.sftp()
 
-    @retry_if_socket_error
+    @retry
     def read_remote_json_file(self, filepath: str) -> dict[str, Any]:
         self.logger.info(f"START reading remote JSON file {filepath}.")
         with _acquire_lock_with_timeout(
@@ -261,7 +261,7 @@ class FractalSSH:
         self.logger.info(f"END reading remote JSON file {filepath}.")
         return data
 
-    @retry_if_socket_error
+    @retry
     def read_remote_text_file(self, filepath: str) -> dict[str, Any]:
         """
         Read a remote text file into a string.
@@ -373,7 +373,7 @@ class FractalSSH:
         close_logger(get_logger(self.logger_name))
         close_logger(get_logger(SSH_MONITORING_LOGGER_NAME))
 
-    @retry_if_socket_error
+    @retry
     def run_command(
         self,
         *,
@@ -438,7 +438,7 @@ class FractalSSH:
             )
             raise FractalSSHUnknownError(f"{type(e)}: {str(e)}")
 
-    @retry_if_socket_error
+    @retry
     def send_file(
         self,
         *,
@@ -479,7 +479,7 @@ class FractalSSH:
                 ),
             )
 
-    @retry_if_socket_error
+    @retry
     def fetch_file(
         self,
         *,
@@ -557,7 +557,7 @@ class FractalSSH:
             cmd = f"rm -r {folder}"
             self.run_command(cmd=cmd)
 
-    @retry_if_socket_error
+    @retry
     def write_remote_file(
         self,
         *,
@@ -596,7 +596,7 @@ class FractalSSH:
         elapsed = time.perf_counter() - t_start
         self.logger.info(f"[write_remote_file] END, {elapsed=} s ({path}).")
 
-    @retry_if_socket_error
+    @retry
     def remote_exists(self, path: str) -> bool:
         """
         Return whether a remote file/folder exists
