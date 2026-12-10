@@ -1299,7 +1299,7 @@ async def test_patch_apptainer_needs_gpu(
     MockCurrentUser,
 ):
     """
-    For apptainer tasks, PATCH cannot change `needs_gpu` (since `--nv` is part
+    For apptainer tasks, PATCH cannot include `needs_gpu` (since `--nv` is part
     of the task command), and the existing value is always kept.
     """
     async with MockCurrentUser() as user:
@@ -1333,23 +1333,14 @@ async def test_patch_apptainer_needs_gpu(
         )
         url_apptainer = f"{url}{wft_apptainer.id}/"
 
-        # Changing `needs_gpu` fails
-        res = await client.patch(
-            url_apptainer, json={"meta_non_parallel": {"needs_gpu": False}}
-        )
-        assert res.status_code == 422
-        assert "needs_gpu" in res.json()["detail"]
-
-        # Sending the same `needs_gpu` (e.g. full meta from a form) is fine
-        res = await client.patch(
-            url_apptainer,
-            json={"meta_non_parallel": {"needs_gpu": True, "mem": 1000}},
-        )
-        assert res.status_code == 200
-        assert res.json()["meta_non_parallel"] == {
-            "needs_gpu": True,
-            "mem": 1000,
-        }
+        # Including `needs_gpu` fails (whatever its value)
+        for needs_gpu in [False, True]:
+            res = await client.patch(
+                url_apptainer,
+                json={"meta_non_parallel": {"needs_gpu": needs_gpu}},
+            )
+            assert res.status_code == 422
+            assert "needs_gpu" in res.json()["detail"]
 
         # Omitting `needs_gpu` replaces the meta, but keeps `needs_gpu`
         res = await client.patch(
