@@ -140,41 +140,57 @@ def test_run_command_concurrency(fractal_ssh: FractalSSH):
 
 @pytest.mark.container
 @pytest.mark.ssh
-def test_run_command_retries(fractal_ssh: FractalSSH, ssh_username):
+def test_run_command_retries(fractal_ssh: FractalSSH, ssh_username, caplog):
     """
     Test the multiple-attempts logic of `run_command`.
     """
 
     class MockFractalSSH(FractalSSH):
         """
-        Mock FractalSSH object, such that the first call to `run` always fails.
+        Mock FractalSSH object, such that the first call to `_run` always fails.
         """
 
-        please_raise: bool
+        exception: Exception
+        already_raised: bool
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
-            self.please_raise = True
+            self.already_raised = False
 
-        # This mock modifies the _run behaviour
         def _run(self, *args, **kwargs):
-            if self.please_raise:
-                # Set `please_raise=False`, so that next call will go through
-                self.please_raise = False
-                # Construct a NoValidConnectionsError. Note that we prepare an
-                # `errors` attribute with the appropriate type, but with no
-                # meaningful content
-                errors = {("str", 1): ("str", 1, 1, 1)}
-                raise NoValidConnectionsError(errors=errors)
-            return super()._run(*args, **kwargs)
+            if self.already_raised:
+                return super()._run(*args, **kwargs)
+            else:
+                self.already_raised = True
+                raise self.exception
 
-    mocked_fractal_ssh = MockFractalSSH(connection=fractal_ssh._connection)
+    # `run_command` goes through, after a known error and a retry
+    for exception in (
+        NoValidConnectionsError(errors={("str", 1): ("str", 1, 1, 1)}),
+        SSHException("Error reading SSH protocol banner"),
+        OSError("Socket is closed and something else."),
+    ):
+        caplog.clear()
+        mocked_fractal_ssh = MockFractalSSH(connection=fractal_ssh._connection)
+        mocked_fractal_ssh.exception = exception
+        stdout = mocked_fractal_ssh.run_command(cmd="whoami")
+        assert f"Error type: {type(exception).__name__}" in caplog.text
+        assert "Now refresh connection" in caplog.text
+        assert "Now retry run_command" in caplog.text
+        assert stdout.strip() == ssh_username
 
-    # Call with max_attempts=2 goes through (note that we have to reset
-    # `please_raise`)
-    mocked_fractal_ssh.please_raise = True
-    stdout = mocked_fractal_ssh.run_command(cmd="whoami")
-    assert stdout.strip() == ssh_username
+    # `run_command` fails, after an unknown error (and no retries)
+    for exception in (
+        RuntimeError("placeholder"),
+        OSError("placeholder"),
+    ):
+        caplog.clear()
+        mocked_fractal_ssh = MockFractalSSH(connection=fractal_ssh._connection)
+        mocked_fractal_ssh.exception = exception
+        with pytest.raises(type(exception), match="placeholder"):
+            stdout = mocked_fractal_ssh.run_command(cmd="whoami")
+        assert "Now refresh connection" not in caplog.text
+        assert "Now retry run_command" not in caplog.text
 
 
 @pytest.mark.container
