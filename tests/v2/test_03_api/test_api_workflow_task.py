@@ -1288,3 +1288,88 @@ async def test_insert_tasks_while_job_running(
 
         await db.delete(running_job)  # clean up
         await db.commit()
+
+
+async def test_patch_apptainer_needs_gpu(
+    project_factory,
+    workflow_factory,
+    task_factory,
+    workflowtask_factory,
+    client,
+    MockCurrentUser,
+):
+    """
+    For apptainer tasks, PATCH cannot change `needs_gpu` (since `--nv` is part
+    of the task command), and the existing value is always kept.
+    """
+    async with MockCurrentUser() as user:
+        project = await project_factory(user)
+        workflow = await workflow_factory(project_id=project.id)
+        url = f"{PREFIX}/project/{project.id}/workflow/{workflow.id}/wftask/"
+
+        task_apptainer = await task_factory(
+            name="apptainer",
+            user_id=user.id,
+            type="non_parallel",
+            meta_non_parallel={"needs_gpu": True},
+            task_group_kwargs=dict(origin="apptainer", pkg_name="a"),
+        )
+        task_pixi = await task_factory(
+            name="pixi",
+            user_id=user.id,
+            type="non_parallel",
+            meta_non_parallel={"needs_gpu": True},
+            task_group_kwargs=dict(origin="pixi", pkg_name="b"),
+        )
+        wft_apptainer = await workflowtask_factory(
+            workflow_id=workflow.id,
+            task_id=task_apptainer.id,
+            meta_non_parallel={"needs_gpu": True},
+        )
+        wft_pixi = await workflowtask_factory(
+            workflow_id=workflow.id,
+            task_id=task_pixi.id,
+            meta_non_parallel={"needs_gpu": True},
+        )
+        url_apptainer = f"{url}{wft_apptainer.id}/"
+
+        # Changing `needs_gpu` fails
+        res = await client.patch(
+            url_apptainer, json={"meta_non_parallel": {"needs_gpu": False}}
+        )
+        assert res.status_code == 422
+        assert "needs_gpu" in res.json()["detail"]
+
+        # Sending the same `needs_gpu` (e.g. full meta from a form) is fine
+        res = await client.patch(
+            url_apptainer,
+            json={"meta_non_parallel": {"needs_gpu": True, "mem": 1000}},
+        )
+        assert res.status_code == 200
+        assert res.json()["meta_non_parallel"] == {
+            "needs_gpu": True,
+            "mem": 1000,
+        }
+
+        # Omitting `needs_gpu` replaces the meta, but keeps `needs_gpu`
+        res = await client.patch(
+            url_apptainer, json={"meta_non_parallel": {"mem": 2000}}
+        )
+        assert res.status_code == 200
+        assert res.json()["meta_non_parallel"] == {
+            "needs_gpu": True,
+            "mem": 2000,
+        }
+        res = await client.patch(
+            url_apptainer, json={"meta_non_parallel": None}
+        )
+        assert res.status_code == 200
+        assert res.json()["meta_non_parallel"] == {"needs_gpu": True}
+
+        # Non-apptainer tasks are not affected
+        res = await client.patch(
+            f"{url}{wft_pixi.id}/",
+            json={"meta_non_parallel": {"needs_gpu": False}},
+        )
+        assert res.status_code == 200
+        assert res.json()["meta_non_parallel"] == {"needs_gpu": False}

@@ -13,8 +13,10 @@ from fractal_server.app.db import AsyncSession
 from fractal_server.app.db import get_async_db
 from fractal_server.app.models import UserOAuth
 from fractal_server.app.models import WorkflowTaskV2
+from fractal_server.app.models.v2 import TaskGroupV2
 from fractal_server.app.routes.auth import get_api_guest
 from fractal_server.app.routes.auth import get_api_user
+from fractal_server.app.schemas.v2 import TaskGroupOriginEnum
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.app.schemas.v2 import WorkflowTaskCreate
 from fractal_server.app.schemas.v2 import WorkflowTaskRead
@@ -210,6 +212,9 @@ async def update_workflowtask(
             ),
         )
 
+    task_group = await db.get(TaskGroupV2, db_wf_task.task.taskgroupv2_id)
+    is_apptainer = task_group.origin == TaskGroupOriginEnum.APPTAINER
+
     for key, value in workflow_task_update.model_dump(
         exclude_unset=True
     ).items():
@@ -223,6 +228,19 @@ async def update_workflowtask(
             if not actual_args:
                 actual_args = None
             setattr(db_wf_task, key, actual_args)
+        elif is_apptainer and key in ("meta_non_parallel", "meta_parallel"):
+            # For apptainer tasks, `--nv` is part of the task command, so the
+            # existing `needs_gpu` value cannot change and is always kept
+            needs_gpu = (getattr(db_wf_task, key) or {}).get("needs_gpu")
+            new_meta = dict(value or {})
+            if new_meta.pop("needs_gpu", needs_gpu) != needs_gpu:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Cannot change `needs_gpu` for an apptainer task.",
+                )
+            if needs_gpu is not None:
+                new_meta["needs_gpu"] = needs_gpu
+            setattr(db_wf_task, key, new_meta or None)
         else:
             setattr(db_wf_task, key, value)
 
