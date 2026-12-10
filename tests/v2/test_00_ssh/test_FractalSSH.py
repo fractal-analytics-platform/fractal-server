@@ -184,6 +184,7 @@ def test_run_command_retries(fractal_ssh: FractalSSH, ssh_username, caplog):
         RuntimeError("placeholder"),
         OSError("placeholder"),
     ):
+        caplog.clear()
         mocked_fractal_ssh = MockFractalSSH(connection=fractal_ssh._connection)
         mocked_fractal_ssh.exception = exception
         with pytest.raises(type(exception), match="placeholder"):
