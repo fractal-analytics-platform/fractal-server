@@ -283,9 +283,11 @@ def collect_ssh_apptainer(
                     # Add `--nv` to `apptainer exec`, for tasks that need a GPU
                     for task in task_list:
                         for kind in ("non_parallel", "parallel"):
+                            command = getattr(task, f"command_{kind}")
+                            if command is None:
+                                continue
                             meta = getattr(task, f"meta_{kind}") or {}
                             if interpret_as_bool(meta.get("needs_gpu", False)):
-                                command = getattr(task, f"command_{kind}")
                                 setattr(
                                     task,
                                     f"command_{kind}",
