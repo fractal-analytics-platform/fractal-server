@@ -62,16 +62,8 @@ def retry_if_socket_error(func):
         self = args[0]
         try:
             return func(*args, **kwargs)
-        except NoValidConnectionsError as e:
-            self.logger.warning(
-                f"Socket error type: {e.__class__.__name__}, {e}"
-            )
-            self.logger.warning("Now refresh connection")
-            self.refresh_connection()
-            self.logger.warning(f"Now retry {func.__name__}")
-            return func(*args, **kwargs)
-        except SSHException as e:
-            self.logger.warning(f"SSHException: {e}")
+        except (NoValidConnectionsError, SSHException) as e:
+            self.logger.warning(f"Error type: {e.__class__.__name__}, {e}")
             self.logger.warning("Now refresh connection")
             self.refresh_connection()
             self.logger.warning(f"Now retry {func.__name__}")
