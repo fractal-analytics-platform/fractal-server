@@ -190,7 +190,7 @@
 | fractal\_server/runner/v2/task\_interface.py                                 |       39 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/send\_mail.py                                                |       32 |        2 |        6 |        2 |     89% |57-58, 59-\>64 |
 | fractal\_server/ssh/\_\_init\_\_.py                                          |        0 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/ssh/\_fabric.py                                              |      304 |        2 |       36 |        2 |     99% |216-\>218, 318-319, 364-\>366 |
+| fractal\_server/ssh/\_fabric.py                                              |      304 |        2 |       36 |        2 |     99% |223-\>225, 325-326, 371-\>373 |
 | fractal\_server/string\_tools.py                                             |       27 |        0 |       16 |        0 |    100% |           |
 | fractal\_server/syringe.py                                                   |       28 |        4 |        2 |        0 |     87% |     91-94 |
 | fractal\_server/tasks/\_\_init\_\_.py                                        |        0 |        0 |        0 |        0 |    100% |           |
