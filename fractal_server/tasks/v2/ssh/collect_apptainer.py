@@ -15,6 +15,7 @@ from fractal_server.logger import reset_logger_handlers
 from fractal_server.logger import set_logger
 from fractal_server.ssh._fabric import SingleUseFractalSSH
 from fractal_server.ssh._fabric import SSHConfig
+from fractal_server.string_tools import interpret_as_bool
 from fractal_server.tasks.config import TasksApptainerSettings
 from fractal_server.tasks.utils import MANIFEST_FILENAME
 from fractal_server.tasks.utils import TASK_GROUP_ID_FILENAME
@@ -279,6 +280,17 @@ def collect_ssh_apptainer(
                         package_root=Path(package_root),
                         python_command=python_command,
                     )
+                    # Add `--nv` to `apptainer exec`, for tasks that need a GPU
+                    for task in task_list:
+                        for kind in ("non_parallel", "parallel"):
+                            meta = getattr(task, f"meta_{kind}") or {}
+                            if interpret_as_bool(meta.get("needs_gpu", False)):
+                                command = getattr(task, f"command_{kind}")
+                                setattr(
+                                    task,
+                                    f"command_{kind}",
+                                    command.replace(" exec ", " exec --nv ", 1),
+                                )
                     logger.info("_prepare_tasks_metadata - end")
 
                     logger.info("create_db_tasks_and_update_task_group - start")
