@@ -2,6 +2,8 @@
 
 For `slurm_rest` resources, `SlurmRestRunner` (a subclass of `SlurmSSHRunner`) submits, polls and cancels SLURM jobs through [`slurmrestd`](https://slurm.schedmd.com/rest.html) over HTTPS, with the SSO token of the Fractal user, instead of running `sbatch`, `squeue` and `scancel` over SSH. SSH (as `Profile.username`, the SSH user of the profile) is still used for everything else (version checks, `mkdir`, fetching outputs, and task collection via pip, wheel and pixi).
 
+`GET /api/v2/job/squeue/` also goes through `slurmrestd` (`GET /jobs`, with the user's token) and returns a table with the same columns as `squeue`; `scope=user` shows the jobs of the SLURM user (the SSO `sub`, not `Profile.username`).
+
 ## Configuration
 
 Set `FRACTAL_RUNNER_BACKEND=slurm_rest`. Resources and profiles have the same fields as `slurm_ssh` ones, plus `jobs_runner_config.rest` (see the `rest` field of [`JobRunnerConfigSLURMRest`](./runners.md#fractal_server.runner.config._slurm_rest.JobRunnerConfigSLURMRest)): the `slurmrestd` URL, the API version (`v0.0.40` to `v0.0.45`), and an optional CA bundle.
@@ -18,4 +20,3 @@ Set `FRACTAL_RUNNER_BACKEND=slurm_rest`. Resources and profiles have the same fi
 ## Known limitations
 
 - If job states cannot be queried (expired login, `slurmrestd` down), the job stays `submitted` and polling is retried with no time limit; the user is not notified.
-- `GET /api/v2/job/squeue/` still runs `squeue` over SSH as `Profile.username` (**TODO**: next PR).

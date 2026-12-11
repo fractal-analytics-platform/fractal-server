@@ -32,10 +32,14 @@ from fractal_server.app.routes.aux.validate_user_profile import (
 from fractal_server.app.schemas.v2 import JobRead
 from fractal_server.app.schemas.v2 import JobStatusType
 from fractal_server.app.schemas.v2 import ResourceType
-from fractal_server.app.schemas.v2 import is_ssh_resource_type
 from fractal_server.app.schemas.v2.sharing import ProjectPermissions
 from fractal_server.config import get_settings
 from fractal_server.logger import set_logger
+from fractal_server.runner.config import JobRunnerConfigSLURMRest
+from fractal_server.runner.executors.slurm_rest.job_queue_table import (
+    get_job_queue_table,
+)
+from fractal_server.runner.executors.slurm_rest.token import SlurmTokenError
 from fractal_server.runner.filenames import WORKFLOW_LOG_FILENAME
 from fractal_server.ssh._fabric import SingleUseFractalSSH
 from fractal_server.ssh._fabric import SSHConfig
@@ -286,7 +290,7 @@ async def get_squeue(
     )
 
     try:
-        if is_ssh_resource_type(resource.type):
+        if resource.type == ResourceType.SLURM_SSH:
             with SingleUseFractalSSH(
                 ssh_config=SSHConfig(
                     host=resource.host,
@@ -296,13 +300,31 @@ async def get_squeue(
                 logger_name=logger.name,
             ) as fractal_ssh:
                 out = fractal_ssh.run_command(cmd=command)
-                return PlainTextResponse(content=out)
-        else:
+        elif resource.type == ResourceType.SLURM_SUDO:
             out = execute_command_sync(command=command)
-            return PlainTextResponse(content=out)
+        else:
+            # SLURM REST: jobs run as the SLURM user of the token (possibly
+            # not `profile.username`), so `slurmrestd` is queried with the
+            # user's token and `scope` is applied to its response
+            out = await asyncio.to_thread(
+                get_job_queue_table,
+                rest_config=JobRunnerConfigSLURMRest(
+                    **resource.jobs_runner_config
+                ).rest,
+                user_id=user.id,
+                scope=scope,
+                slurm_accounts=user.slurm_accounts,
+            )
+    except SlurmTokenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(e),
+        )
     except Exception as e:
         logger.error(f"Cannot execute squeue command. Original error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Error executing squeue command - please retry later.",
         )
+
+    return PlainTextResponse(content=out)
