@@ -32,6 +32,7 @@ from fractal_server.app.routes.aux.validate_user_profile import (
 from fractal_server.app.schemas.v2 import JobRead
 from fractal_server.app.schemas.v2 import JobStatusType
 from fractal_server.app.schemas.v2 import ResourceType
+from fractal_server.app.schemas.v2 import is_ssh_resource_type
 from fractal_server.app.schemas.v2.sharing import ProjectPermissions
 from fractal_server.config import get_settings
 from fractal_server.logger import set_logger
@@ -257,7 +258,11 @@ async def get_squeue(
 ):
     settings = Inject(get_settings)
     backend = settings.FRACTAL_RUNNER_BACKEND
-    if backend not in [ResourceType.SLURM_SUDO, ResourceType.SLURM_SSH]:
+    if backend not in [
+        ResourceType.SLURM_SUDO,
+        ResourceType.SLURM_SSH,
+        ResourceType.SLURM_REST,
+    ]:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"This endpoint is not available for "
@@ -281,7 +286,7 @@ async def get_squeue(
     )
 
     try:
-        if resource.type == ResourceType.SLURM_SSH:
+        if is_ssh_resource_type(resource.type):
             with SingleUseFractalSSH(
                 ssh_config=SSHConfig(
                     host=resource.host,
