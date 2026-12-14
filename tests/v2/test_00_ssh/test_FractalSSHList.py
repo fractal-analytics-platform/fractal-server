@@ -2,7 +2,6 @@ import pytest
 
 from fractal_server.ssh._fabric import FractalSSHList
 from fractal_server.ssh._fabric import FractalSSHTimeoutError
-from fractal_server.ssh._fabric import FractalSSHUnknownError
 
 
 def test_unit_FractalSSHList():
@@ -66,6 +65,7 @@ def test_run_command_through_FractalSSHList(
     slurmlogin_ip,
     ssh_keys,
     fractal_ssh_list: FractalSSHList,
+    caplog,
 ):
     valid_credentials = dict(
         host=slurmlogin_ip,
@@ -92,11 +92,14 @@ def test_run_command_through_FractalSSHList(
     invalid_fractal_ssh = fractal_ssh_list.get(**invalid_credentials)
     assert fractal_ssh_list.contains(**invalid_credentials)
 
-    # Try using the invalid `FractalSSH` object
-    with pytest.raises(FractalSSHUnknownError):
-        # NOTE: on Ubuntu22 this is a ValueError,
-        # on MacOS this is a paramiko.ssh_exception.AuthenticationException
+    # Try using the invalid `FractalSSH` object. The command fails once with a
+    # `AuthenticationException`, which is a subclass of `SSHException` and then
+    # triggers a retry. The retry logic raises a `RuntimeError` when trying to
+    # refresh the connection
+    caplog.clear()
+    with pytest.raises(RuntimeError, match="Cannot open SSH connection"):
         invalid_fractal_ssh.run_command(cmd="ls")
+    assert "AuthenticationException, Authentication failed" in caplog.text
 
     # Check that `close_all` works both for valid and invalid connections
     fractal_ssh_list.close_all()
