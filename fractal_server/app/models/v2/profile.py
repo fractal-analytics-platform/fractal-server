@@ -20,7 +20,8 @@ class Profile(Base):
 
     resource_type: Mapped[str]
     """
-    Type of resource (either `local`, `slurm_sudo` or `slurm_ssh`).
+    Type of resource (either `local`, `slurm_sudo`, `slurm_ssh` or
+    `slurm_rest`).
     """
 
     name: Mapped[str] = mapped_column(unique=True)
