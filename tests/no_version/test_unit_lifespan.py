@@ -4,6 +4,7 @@ import os
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from fractal_server.app.db import get_async_db
 from fractal_server.app.models import UserGroup
 from fractal_server.app.models.security import UserOAuth
 from fractal_server.app.models.v2.job import JobV2
@@ -58,25 +59,44 @@ async def test_app_with_lifespan(
         # verify shutdown
         assert len(app.state.jobs) == 0
 
-        task = await task_factory(user_id=user.id, name="task")
-        project = await project_factory(user)
-        workflow = await workflow_factory(project_id=project.id)
-        dataset1 = await dataset_factory(project_id=project.id, name="ds-1")
-        await _workflow_insert_task(
-            workflow_id=workflow.id, task_id=task.id, db=db, order=0
-        )
-        # Create job with submitted status
-        job = await job_factory(
-            project_id=project.id,
-            workflow_id=workflow.id,
-            dataset_id=dataset1.id,
-            status="submitted",
-            working_dir=tmp_path.as_posix(),
-            last_task_index=0,
-        )
+        # Create a dedicated session, since the `lifespan` tear-down block
+        # will dispose of the engine - with the risk of unsafe connection
+        # closing operations.
+        async for db in get_async_db():
+            task = await task_factory(
+                user_id=user.id,
+                name="task",
+                db=db,
+            )
+            project = await project_factory(
+                user,
+                db=db,
+            )
+            workflow = await workflow_factory(
+                project_id=project.id,
+                db=db,
+            )
+            dataset1 = await dataset_factory(
+                project_id=project.id,
+                name="ds-1",
+                db=db,
+            )
+            await _workflow_insert_task(
+                workflow_id=workflow.id, task_id=task.id, db=db, order=0
+            )
+            # Create job with submitted status
+            job = await job_factory(
+                project_id=project.id,
+                workflow_id=workflow.id,
+                dataset_id=dataset1.id,
+                status="submitted",
+                working_dir=tmp_path.as_posix(),
+                last_task_index=0,
+                db=db,
+            )
 
-        # append submitted job to jobs status
-        app.state.jobs.append(job.id)
+            # append submitted job to jobs status
+            app.state.jobs.append(job.id)
 
         # we need to close the db session to get
         # updated data from db
