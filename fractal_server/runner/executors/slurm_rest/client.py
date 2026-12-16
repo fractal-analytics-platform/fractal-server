@@ -1,6 +1,7 @@
 import ssl
 from typing import Any
 from typing import Protocol
+from urllib.parse import urlencode
 
 import httpx
 
@@ -110,6 +111,7 @@ class SlurmRestClient:
             )
         root_url = base_url.rstrip("/")
         self.base_url = f"{root_url}/slurm/{api_version}"
+        self.slurmdb_url = f"{root_url}/slurmdb/{api_version}"
         self.username = username
         self.get_token = get_token
         self.timeout = timeout
@@ -127,11 +129,13 @@ class SlurmRestClient:
         body: dict[str, Any] | None,
         *,
         force_refresh: bool,
+        slurmdb: bool,
     ) -> httpx.Response:
+        base_url = self.slurmdb_url if slurmdb else self.base_url
         try:
             return httpx.request(
                 method,
-                f"{self.base_url}/{path.lstrip('/')}",
+                f"{base_url}/{path.lstrip('/')}",
                 json=body,
                 headers={
                     "X-SLURM-USER-NAME": self.username,
@@ -153,8 +157,12 @@ class SlurmRestClient:
         method: str,
         path: str,
         body: dict[str, Any] | None = None,
+        *,
+        slurmdb: bool = False,
     ) -> dict[str, Any]:
-        response = self._send(method, path, body, force_refresh=False)
+        response = self._send(
+            method, path, body, force_refresh=False, slurmdb=slurmdb
+        )
         # slurmrestd answers 511 for invalid or expired tokens (on Slurm
         # 23.11, 500: not retried here, since 500 is also used for other
         # errors; SSO tokens are refreshed before they expire anyway)
@@ -162,7 +170,9 @@ class SlurmRestClient:
             logger.warning(
                 f"{method} {path} -> {response.status_code}, refreshing token."
             )
-            response = self._send(method, path, body, force_refresh=True)
+            response = self._send(
+                method, path, body, force_refresh=True, slurmdb=slurmdb
+            )
 
         status = response.status_code if response.is_error else None
         try:
@@ -236,6 +246,25 @@ class SlurmRestClient:
         if not isinstance(jobs, list):
             raise SlurmRestError(
                 f"GET /jobs -> no `jobs` list in response (keys: "
+                f"{sorted(payload)})."
+            )
+        return jobs
+
+    def list_accounting_jobs(self, *, start_time: int) -> list[dict[str, Any]]:
+        """
+        Return the jobs of the user from the accounting database
+        (`GET /slurmdb/<version>/jobs`), finished or not, started after
+        `start_time` (Unix timestamp).
+        """
+        query = urlencode(
+            dict(users=self.username, start_time=start_time, skip_steps="true")
+        )
+        path = f"/jobs?{query}"
+        payload = self._request("GET", path, slurmdb=True)
+        jobs = payload.get("jobs")
+        if not isinstance(jobs, list):
+            raise SlurmRestError(
+                f"GET {path} (slurmdb) -> no `jobs` list in response (keys: "
                 f"{sorted(payload)})."
             )
         return jobs

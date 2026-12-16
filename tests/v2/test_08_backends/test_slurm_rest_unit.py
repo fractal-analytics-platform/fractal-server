@@ -126,6 +126,79 @@ def test_run_squeue_missing_jobs_are_finished():
     assert runner._get_finished_jobs(job_ids=["1", "2"]) == {"2"}
 
 
+class _FakeListClient:
+    def __init__(self, accounting_jobs: list[dict], jobs: list[dict]):
+        self.accounting_jobs = accounting_jobs
+        self.jobs = jobs
+        self.start_times = []
+
+    def list_accounting_jobs(self, *, start_time: int) -> list[dict]:
+        self.start_times.append(start_time)
+        return self.accounting_jobs
+
+    def list_jobs(self) -> list[dict]:
+        return self.jobs
+
+
+def test_list_existing_slurm_jobs(tmp_path):
+    """
+    SLURM jobs of the Fractal job come from `/slurmdb/jobs` and `/jobs`
+    (whose current state wins), identified by their stdout path.
+    """
+    root = tmp_path / "user"
+
+    def _stdout(subfolder: str, prefix: str) -> str:
+        return (root / subfolder / f"{prefix}-slurm-%j.out").as_posix()
+
+    client = _FakeListClient(
+        accounting_jobs=[
+            # Finished more than `MinJobAge` ago: only in accounting
+            dict(
+                job_id=1,
+                state=dict(current=["COMPLETED"]),
+                stdout=_stdout("1_task", "par-000000"),
+            ),
+            dict(
+                job_id=2,
+                state=dict(current=["RUNNING"]),
+                stdout=_stdout("1_task", "par-000001"),
+            ),
+            # Another Fractal job
+            dict(
+                job_id=3,
+                state=dict(current=["RUNNING"]),
+                stdout="/other/1_task/par-000000-slurm-%j.out",
+            ),
+        ],
+        jobs=[
+            dict(
+                job_id=2,
+                job_state=["COMPLETED", "COMPLETING"],
+                standard_output=_stdout("1_task", "par-000001"),
+            ),
+            # Just submitted, not yet in accounting
+            dict(
+                job_id=4,
+                job_state=["PENDING"],
+                standard_output=_stdout("1_task", "non_par"),
+            ),
+            dict(job_id=5, job_state=["RUNNING"], standard_output=None),
+        ],
+    )
+    runner = _runner_with_client(client)
+    runner.root_dir_remote = root
+    found = runner._list_existing_slurm_jobs(since=100)
+    assert client.start_times == [100]
+    assert [
+        (job.slurm_job_id, job.state, job.subfolder, job.prefix)
+        for job in found
+    ] == [
+        ("1", "COMPLETED", "1_task", "par-000000"),
+        ("2", "COMPLETING", "1_task", "par-000001"),
+        ("4", "PENDING", "1_task", "non_par"),
+    ]
+
+
 def test_run_squeue_logs_once(monkeypatch):
     """
     While waiting for a login or for `slurmrestd` (possibly for days), a

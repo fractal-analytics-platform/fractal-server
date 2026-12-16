@@ -175,6 +175,27 @@ def test_job_states_invalid_response(monkeypatch, body):
     assert client.get_job_states() == {"1": "RUNNING", "2": "COMPLETING"}
 
 
+def test_list_accounting_jobs(monkeypatch):
+    calls = []
+    jobs = [{"job_id": 1}]
+    _fake_httpx(monkeypatch, [{"jobs": jobs}, {}], calls)
+    client = SlurmRestClient(
+        base_url="https://example.org",
+        username="user",
+        api_version="v0.0.44",
+        get_token=lambda force_refresh=False: "token",
+    )
+    assert client.list_accounting_jobs(start_time=123) == jobs
+    assert calls[0][:2] == (
+        "GET",
+        "https://example.org/slurmdb/v0.0.44/jobs"
+        "?users=user&start_time=123&skip_steps=true",
+    )
+    # No job list: an error, not "no jobs"
+    with pytest.raises(SlurmRestError, match="no `jobs` list"):
+        client.list_accounting_jobs(start_time=123)
+
+
 def test_served_api_versions(monkeypatch):
     supported = ("v1", "v2", "v3")
     monkeypatch.setattr(client_module, "SUPPORTED_API_VERSIONS", supported)

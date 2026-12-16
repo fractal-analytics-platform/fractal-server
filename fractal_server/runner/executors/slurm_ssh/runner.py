@@ -51,6 +51,7 @@ class SlurmSSHRunner(BaseSlurmRunner):
         fractal_ssh: FractalSSH,
         fractal_job_id: int,
         resource_id: int,
+        adopt_since: int | None = None,
     ) -> None:
         """
         Set parameters that are the same for different Fractal tasks and for
@@ -75,6 +76,7 @@ class SlurmSSHRunner(BaseSlurmRunner):
             slurm_account=slurm_account,
             fractal_job_id=fractal_job_id,
             resource_id=resource_id,
+            adopt_since=adopt_since,
         )
 
     @override

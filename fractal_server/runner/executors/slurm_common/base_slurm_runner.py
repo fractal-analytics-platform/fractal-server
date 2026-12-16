@@ -525,7 +525,7 @@ class BaseSlurmRunner(BaseRunner):
         `self.root_dir_remote`) started after `since`, finished or not.
 
         NOTE: `SlurmSSHRunner._send_many_job_inputs` uploads the whole task
-        folder, also for adopted jobs: change it before implementing this
+        folder, change it before implementing this
         method for `slurm_ssh`.
 
         Args:

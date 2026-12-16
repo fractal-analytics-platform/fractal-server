@@ -14,12 +14,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from sqlalchemy import select
 
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
+from fractal_server.app.models.v2 import AccountingRecordSlurm
 from fractal_server.app.models.v2 import HistoryUnit
 from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.runner.exceptions import JobExecutionError
+from fractal_server.runner.executors.slurm_rest.client import SlurmRestClient
 from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
 from fractal_server.runner.task_files import MULTISUBMIT_PREFIX
 from fractal_server.runner.task_files import TaskFiles
@@ -35,7 +38,7 @@ from .aux_unit_runner import ZARR_URLS_AND_PARAMETER
 MAX_WAIT = 120
 
 
-def _get_runner(tmp777_path, fractal_ssh, res, prof, job_id):
+def _get_runner(tmp777_path, fractal_ssh, res, prof, job_id, **kwargs):
     return SlurmRestRunner(
         fractal_ssh=fractal_ssh,
         root_dir_local=tmp777_path / "server",
@@ -46,6 +49,7 @@ def _get_runner(tmp777_path, fractal_ssh, res, prof, job_id):
         fractal_job_id=job_id,
         resource_id=res.id,
         user_id=1,
+        **kwargs,
     )
 
 
@@ -278,6 +282,85 @@ async def test_rest_submit_shutdown(
     ):
         assert time.monotonic() < deadline, output
         time.sleep(0.5)
+
+
+class _Crash(BaseException):
+    """
+    Not caught by `submit`, so it stops the runner as a server crash would.
+    """
+
+
+@pytest.mark.ssh
+@pytest.mark.container
+async def test_rest_adopt(
+    db,
+    tmp777_path,
+    fractal_ssh,
+    history_mock_for_submit,
+    slurm_rest_resource_profile_db: tuple[Resource, Profile],
+    use_slurm_rest_token,
+    reset_permissions,
+    valid_user_id,
+    fractal_job_id_mock,
+    monkeypatch,
+):
+    """
+    A runner with `adopt_since` takes over the SLURM job of an interrupted
+    run, instead of submitting it again.
+    """
+    res, prof = slurm_rest_resource_profile_db[:]
+    use_slurm_rest_token()
+    submit_kwargs = dict(
+        # Not `sleep 5`: the runner appends options to the command
+        base_command="bash -c 'sleep 5'",
+        task_files=get_dummy_task_files(
+            tmp777_path, component="0", is_slurm=True
+        ),
+        history_mock=history_mock_for_submit,
+        user_id=valid_user_id,
+    )
+
+    # Interrupted run: it stops right after the submission
+    def _crash(self, job_ids):
+        raise _Crash()
+
+    with monkeypatch.context() as m:
+        m.setattr(SlurmRestRunner, "_get_finished_jobs", _crash)
+        with pytest.raises(_Crash):
+            with _get_runner(
+                tmp777_path, fractal_ssh, res, prof, fractal_job_id_mock
+            ) as runner:
+                _submit(runner, **submit_kwargs)
+    (slurm_job_id,) = runner.job_ids
+
+    # TODO: remove after fractal-analytics-platform/fractal-containers#187
+    monkeypatch.setattr(
+        SlurmRestClient,
+        "list_accounting_jobs",
+        lambda self, *, start_time: [],
+    )
+    # Resume
+    with _get_runner(
+        tmp777_path,
+        fractal_ssh,
+        res,
+        prof,
+        fractal_job_id_mock,
+        adopt_since=int(time.time()) - 3600,
+    ) as runner:
+        result, exception = _submit(runner, **submit_kwargs)
+    assert exception is None
+    _, history_unit_id, _ = history_mock_for_submit
+    unit = await db.get(HistoryUnit, history_unit_id)
+    assert unit.status == HistoryUnitStatus.DONE
+
+    # Not submitted again
+    records = await db.execute(
+        select(AccountingRecordSlurm.slurm_job_ids)
+        .where(AccountingRecordSlurm.fractal_job_id == fractal_job_id_mock)
+        .order_by(AccountingRecordSlurm.id)
+    )
+    assert records.scalars().all() == [[int(slurm_job_id)], []]
 
 
 @pytest.mark.ssh
