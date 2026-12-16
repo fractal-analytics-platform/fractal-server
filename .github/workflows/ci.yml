@@ -10,6 +10,95 @@ permissions: {}
 
 jobs:
 
+  tests_api:
+
+    name: "API - Python ${{ matrix.python-version }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        exclude:
+          - python-version: ${{ github.ref != 'refs/heads/main' && '3.13' }}
+
+    steps:
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo --login -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          sudo --login -u postgres createdb fractal_test
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - run: uv sync --frozen --group dev
+
+      - name: Test with pytest
+        env:
+          COVERAGE_FILE: coverage-data-api-${{ matrix.python-version }}
+          DO_NOT_USE_DOCKER: 1
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -m "not (container or oauth or basic_auth)" tests/v2/test_03_api --durations 0
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-api-${{ matrix.python-version }}
+          path: coverage-data-api-${{ matrix.python-version }}*
+
+
+  tests_tasks:
+
+    name: "Task lifecycle - Python ${{ matrix.python-version }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        exclude:
+          - python-version: ${{ github.ref != 'refs/heads/main' && '3.13' }}
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo --login -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          sudo --login -u postgres createdb fractal_test
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - run: uv sync --frozen --group dev
+
+      - name: Test with pytest
+        env:
+          COVERAGE_FILE: coverage-data-tasks-${{ matrix.python-version }}
+          DO_NOT_USE_DOCKER: 1
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest tests/v2/test_06_tasks_lifecycle/ -vv -m "not (container or oauth or basic_auth)" --ignore tests/v2/test_03_api --durations 0
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-tasks-${{ matrix.python-version }}
+          path: coverage-data-tasks-${{ matrix.python-version }}*
+
+
   tests_other:
 
     name: "Other - Python ${{ matrix.python-version }}"
@@ -45,10 +134,282 @@ jobs:
         env:
           COVERAGE_FILE: coverage-data-other-${{ matrix.python-version }}
           DO_NOT_USE_DOCKER: 1
-        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest --ignore=tests/v2/test_06_tasks_lifecycle/ -vv -m "not (container or oauth or basic_auth)" --ignore tests/v2/test_03_api --durations 0 -s
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest --ignore=tests/v2/test_06_tasks_lifecycle/ -vv -m "not (container or oauth or basic_auth)" --ignore tests/v2/test_03_api --durations 0
 
       - name: Upload coverage data
         uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-data-other-${{ matrix.python-version }}
           path: coverage-data-other-${{ matrix.python-version }}*
+
+
+  tests_containers_ssh:
+
+    name: "Containers SSH - Python ${{ matrix.python-version }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        exclude:
+          - python-version: ${{ github.ref != 'refs/heads/main' && '3.13' }}
+
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo --login -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          sudo --login -u postgres createdb fractal_test
+
+      # Disable the AppArmor restriction on unprivileged user namespaces (on by
+      # default in Ubuntu >= 24.04), so that apptainer can create user
+      # namespaces inside the SLURM container (which shares the host kernel).
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Cache SLURM Docker images
+        id: cache-docker-ubuntu24-slurm-multipy
+        uses: actions/cache@v6.1.0
+        with:
+          path: ci/cache/docker/ubuntu24-slurm-multipy
+          key: cache-docker-ubuntu24-slurm-multipy
+
+      - name: Use Ubuntu24 SLURM Docker Image Cache if cache hit
+        if: steps.cache-docker-ubuntu24-slurm-multipy.outputs.cache-hit == 'true'
+        run: docker image load --input ./ci/cache/docker/ubuntu24-slurm-multipy/ubuntu24-slurm-multipy.tar
+
+      - name: Update Ubuntu24 SLURM Docker Image Cache if cache miss
+        if: steps.cache-docker-ubuntu24-slurm-multipy.outputs.cache-hit != 'true'
+        run: docker pull ghcr.io/fractal-analytics-platform/ubuntu24-slurm-multipy:0.1 && mkdir -p ci/cache/docker/ubuntu24-slurm-multipy && docker image save ghcr.io/fractal-analytics-platform/ubuntu24-slurm-multipy:0.1 --output ./ci/cache/docker/ubuntu24-slurm-multipy/ubuntu24-slurm-multipy.tar
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - run: uv sync --frozen --group dev
+
+      - name: Test with pytest
+        env:
+          COVERAGE_FILE: coverage-data-containers-ssh-${{ matrix.python-version }}
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -m "container and ssh" --durations 0
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-containers-ssh-${{ matrix.python-version }}
+          path: coverage-data-containers-ssh-${{ matrix.python-version }}*
+
+
+
+  tests_containers_non_ssh:
+
+    name: "Containers non-SSH - Python ${{ matrix.python-version }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        exclude:
+          - python-version: ${{ github.ref != 'refs/heads/main' && '3.13' }}
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo --login -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          sudo --login -u postgres createdb fractal_test
+
+      - name: Cache SLURM Docker images
+        id: cache-docker-ubuntu24-slurm-multipy
+        uses: actions/cache@v6.1.0
+        with:
+          path: ci/cache/docker/ubuntu24-slurm-multipy
+          key: cache-docker-ubuntu24-slurm-multipy
+
+      - name: Use Ubuntu24 SLURM Docker Image Cache if cache hit
+        if: steps.cache-docker-ubuntu24-slurm-multipy.outputs.cache-hit == 'true'
+        run: docker image load --input ./ci/cache/docker/ubuntu24-slurm-multipy/ubuntu24-slurm-multipy.tar
+
+      - name: Update Ubuntu24 SLURM Docker Image Cache if cache miss
+        if: steps.cache-docker-ubuntu24-slurm-multipy.outputs.cache-hit != 'true'
+        run: docker pull ghcr.io/fractal-analytics-platform/ubuntu24-slurm-multipy:0.1 && mkdir -p ci/cache/docker/ubuntu24-slurm-multipy && docker image save ghcr.io/fractal-analytics-platform/ubuntu24-slurm-multipy:0.1 --output ./ci/cache/docker/ubuntu24-slurm-multipy/ubuntu24-slurm-multipy.tar
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - run: uv sync --frozen --group dev
+
+      - name: Test with pytest
+        env:
+          COVERAGE_FILE: coverage-data-containers-non-ssh-${{ matrix.python-version }}
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -m "container and not ssh" --durations 0
+
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-containers-non-ssh-${{ matrix.python-version }}
+          path: coverage-data-containers-non-ssh-${{ matrix.python-version }}*
+
+
+
+
+  tests_auth:
+
+    name: "OAuth and basic-auth - Python ${{ matrix.python-version }}"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        exclude:
+          - python-version: ${{ github.ref != 'refs/heads/main' && '3.13' }}
+
+    env:
+      FRACTAL_RUNNER_BACKEND: local
+      JWT_SECRET_KEY: "very_secret_key-very_secret_key-very_secret_key"
+      JWT_EXPIRE_SECONDS: 1000
+      # Postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fractal_test
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      # Dex (OAuth)
+      OAUTH_CLIENT_NAME: dexidp
+      OAUTH_CLIENT_ID: client_test_id
+      OAUTH_CLIENT_SECRET: client_test_secret
+      OAUTH_REDIRECT_URL: http://localhost:8001/auth/dexidp/callback/
+      OAUTH_OIDC_CONFIG_ENDPOINT: http://127.0.0.1:5556/dex/.well-known/openid-configuration
+
+    services:
+
+      dexidp:
+        image: ghcr.io/fractal-analytics-platform/oauth:0.1
+        ports:
+          - 5556:5556
+      mailpit:
+        image: axllent/mailpit:v1.28
+        ports:
+          - 1025:1025
+          - 8025:8025
+        env:
+          MP_SMTP_AUTH: "sender@example.org:fakepassword"
+          MP_SMTP_AUTH_ALLOW_INSECURE: true
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo --login -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
+          sudo --login -u postgres createdb fractal_test
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - run: uv sync --frozen --group dev
+
+      - name: Oauth test
+        env:
+          # Email
+          FRACTAL_EMAIL_SENDER: sender@example.org
+          FRACTAL_EMAIL_SMTP_SERVER: localhost
+          FRACTAL_EMAIL_SMTP_PORT: 1025
+          FRACTAL_EMAIL_INSTANCE_NAME: test
+          FRACTAL_EMAIL_RECIPIENTS: recipient1@example.org,recipient2@example.org
+          FRACTAL_EMAIL_USE_STARTTLS: false
+          FRACTAL_EMAIL_USE_LOGIN: true
+          FRACTAL_EMAIL_PASSWORD: fakepassword
+          FRACTAL_REGISTRATION_URL: https://example.org/info
+          # Coverage
+          COVERAGE_FILE: "coverage-data-oauth-${{ matrix.python-version }}"
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -m "oauth" --durations 0
+
+      - name: Basic-auth test
+        env:
+          FRACTAL_DISABLE_BASIC_AUTH: "true"
+          # Coverage
+          COVERAGE_FILE: "coverage-data-basic-auth-${{ matrix.python-version }}"
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -m "basic_auth" --durations 0
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-oauth-${{ matrix.python-version }}
+          path: coverage-data-oauth-${{ matrix.python-version }}*
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-data-basic-auth-${{ matrix.python-version }}
+          path: coverage-data-basic-auth-${{ matrix.python-version }}*
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-26.04
+    needs: [tests_api, tests_tasks, tests_other, tests_containers_ssh, tests_containers_non_ssh, tests_auth]
+
+    permissions:
+      pull-requests: write
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The git operations in python-coverage-comment-action utilize the
+          # token stored by actions/checkout.
+          # https://github.com/py-cov-action/python-coverage-comment-action/issues/610
+          persist-credentials: true
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "latest-known"
+          enable-cache: true
+          python-version: "3.14"
+
+      - run: uv sync --frozen --only-group dev
+
+      - name: Download data
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
+
+      - name: Combine coverage
+        # Combines all the downloaded coverage artifacts in a single `.coverage` file,
+        # which will then be used by `py-cov-action/python-coverage-comment-action`.
+        # We added this step to replace the variable `MERGE_COVERAGE_FILES: true`
+        # in the next step, which had started to raise errors
+        # (https://github.com/fractal-analytics-platform/fractal-server/pull/1725).
+        run: uv run --frozen coverage combine coverage-data-*
+
+      - name: Add coverage comment to Pull Requests
+        id: coverage_comment
+        uses: py-cov-action/python-coverage-comment-action@v4.5
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          MINIMUM_GREEN: 90
+          MINIMUM_ORANGE: 60
+          ANNOTATE_MISSING_LINES: true
+          ANNOTATION_TYPE: notice
