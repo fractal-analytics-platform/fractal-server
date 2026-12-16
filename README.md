@@ -57,16 +57,16 @@
 | fractal\_server/app/routes/api/v2/dataset.py                                 |      143 |        0 |       18 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/history.py                                 |      128 |        1 |       18 |        1 |     99% |       361 |
 | fractal\_server/app/routes/api/v2/images.py                                  |      106 |        1 |       26 |        1 |     98% |       167 |
-| fractal\_server/app/routes/api/v2/job.py                                     |      117 |        0 |       18 |        0 |    100% |           |
+| fractal\_server/app/routes/api/v2/job.py                                     |      123 |        0 |       20 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/latest\_job.py                             |       93 |        0 |       26 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/pre\_submission\_checks.py                 |       59 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/project.py                                 |       92 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/sharing.py                                 |       90 |        0 |       12 |        0 |    100% |           |
-| fractal\_server/app/routes/api/v2/submit.py                                  |      113 |        0 |       26 |        1 |     99% | 268-\>270 |
+| fractal\_server/app/routes/api/v2/submit.py                                  |      114 |        0 |       26 |        1 |     99% | 269-\>271 |
 | fractal\_server/app/routes/api/v2/task.py                                    |       84 |        0 |       16 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/task\_collection.py                        |      146 |        2 |       32 |        1 |     98% |239-\>249, 277-278 |
 | fractal\_server/app/routes/api/v2/task\_collection\_apptainer.py             |       62 |        0 |        2 |        0 |    100% |           |
-| fractal\_server/app/routes/api/v2/task\_collection\_custom.py                |       72 |        0 |       18 |        1 |     99% |  68-\>105 |
+| fractal\_server/app/routes/api/v2/task\_collection\_custom.py                |       72 |        0 |       18 |        1 |     99% |  68-\>108 |
 | fractal\_server/app/routes/api/v2/task\_collection\_pixi.py                  |       83 |        0 |       12 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/task\_group.py                             |      106 |        0 |       26 |        1 |     99% | 262-\>266 |
 | fractal\_server/app/routes/api/v2/task\_group\_lifecycle.py                  |      121 |        0 |       28 |        0 |    100% |           |
@@ -80,7 +80,7 @@
 | fractal\_server/app/routes/auth/current\_user.py                             |       45 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/app/routes/auth/group.py                                     |       88 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/app/routes/auth/login.py                                     |       16 |        0 |        2 |        0 |    100% |           |
-| fractal\_server/app/routes/auth/oauth.py                                     |       52 |        0 |        6 |        0 |    100% |           |
+| fractal\_server/app/routes/auth/oauth.py                                     |       56 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/app/routes/auth/register.py                                  |       10 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/routes/auth/router.py                                    |       18 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/app/routes/auth/users.py                                     |      101 |        0 |       18 |        0 |    100% |           |
@@ -96,16 +96,16 @@
 | fractal\_server/app/schemas/\_\_init\_\_.py                                  |        2 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/user.py                                          |       48 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/app/schemas/user\_group.py                                   |       14 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/app/schemas/v2/\_\_init\_\_.py                               |       85 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/app/schemas/v2/\_\_init\_\_.py                               |       88 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/accounting.py                                 |        8 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/dataset.py                                    |       43 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/dumps.py                                      |       27 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/history.py                                    |       25 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/job.py                                        |       70 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/manifest.py                                   |       69 |        0 |       28 |        0 |    100% |           |
-| fractal\_server/app/schemas/v2/profile.py                                    |       36 |        0 |        2 |        0 |    100% |           |
+| fractal\_server/app/schemas/v2/profile.py                                    |       37 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/project.py                                    |       20 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/app/schemas/v2/resource.py                                   |       62 |        0 |       12 |        0 |    100% |           |
+| fractal\_server/app/schemas/v2/resource.py                                   |       68 |        0 |       12 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/sharing.py                                    |       12 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/task.py                                       |       93 |        0 |       12 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/task\_collection.py                           |       51 |        0 |       10 |        0 |    100% |           |
@@ -147,9 +147,10 @@
 | fractal\_server/migrations/naming\_convention.py                             |        1 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/\_\_init\_\_.py                                       |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/components.py                                         |        2 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/runner/config/\_\_init\_\_.py                                |        2 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/runner/config/\_\_init\_\_.py                                |        4 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/config/\_local.py                                     |        8 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/config/\_slurm.py                                     |       33 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/runner/config/\_slurm\_rest.py                               |       21 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/runner/config/slurm\_mem\_to\_MB.py                          |       35 |        0 |       18 |        0 |    100% |           |
 | fractal\_server/runner/exceptions.py                                         |       24 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/runner/executors/\_\_init\_\_.py                             |        0 |        0 |        0 |        0 |    100% |           |
@@ -166,9 +167,16 @@
 | fractal\_server/runner/executors/slurm\_common/remote.py                     |       52 |        6 |       10 |        2 |     87% |64-\>71, 118-137 |
 | fractal\_server/runner/executors/slurm\_common/slurm\_config.py              |       76 |        4 |       24 |        4 |     92% |131, 176, 181, 212 |
 | fractal\_server/runner/executors/slurm\_common/slurm\_job\_task\_models.py   |       75 |        0 |        2 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/\_\_init\_\_.py                 |        0 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/client.py                       |       94 |        0 |       22 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/job\_description.py             |       93 |        0 |       58 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/job\_queue\_table.py            |       56 |        0 |       16 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/job\_script.py                  |       29 |        0 |       14 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/runner.py                       |      141 |        0 |       22 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_rest/token.py                        |      109 |        0 |       34 |        2 |     99% |182-\>186, 190-\>197 |
 | fractal\_server/runner/executors/slurm\_ssh/\_\_init\_\_.py                  |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_ssh/run\_subprocess.py               |       19 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/runner/executors/slurm\_ssh/runner.py                        |      114 |        0 |        8 |        0 |    100% |           |
+| fractal\_server/runner/executors/slurm\_ssh/runner.py                        |      116 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_ssh/tar\_commands.py                 |       13 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_sudo/\_\_init\_\_.py                 |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/executors/slurm\_sudo/\_subprocess\_run\_as\_user.py  |       23 |        0 |        6 |        0 |    100% |           |
@@ -178,6 +186,7 @@
 | fractal\_server/runner/task\_files.py                                        |       70 |        2 |        6 |        2 |     95% |    54, 75 |
 | fractal\_server/runner/v2/\_\_init\_\_.py                                    |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/v2/\_local.py                                         |       18 |        1 |        2 |        1 |     90% |        74 |
+| fractal\_server/runner/v2/\_slurm\_rest.py                                   |       17 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/v2/\_slurm\_ssh.py                                    |       19 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/v2/\_slurm\_sudo.py                                   |       17 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/v2/\_worker\_init.py                                  |        4 |        0 |        2 |        0 |    100% |           |
@@ -186,7 +195,7 @@
 | fractal\_server/runner/v2/merge\_outputs.py                                  |       10 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/v2/runner.py                                          |      213 |        2 |       46 |        3 |     98% |345, 394, 412-\>429 |
 | fractal\_server/runner/v2/runner\_functions.py                               |      198 |       11 |       48 |        8 |     92% |142, 172, 202-\>205, 282, 367-372, 432-\>436, 484-485, 583-588 |
-| fractal\_server/runner/v2/submit\_workflow.py                                |      128 |        0 |       18 |        2 |     99% |170-\>198, 234-\>237 |
+| fractal\_server/runner/v2/submit\_workflow.py                                |      136 |        0 |       20 |        1 |     99% | 192-\>220 |
 | fractal\_server/runner/v2/task\_interface.py                                 |       39 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/send\_mail.py                                                |       32 |        2 |        6 |        2 |     89% |57-58, 59-\>64 |
 | fractal\_server/ssh/\_\_init\_\_.py                                          |        0 |        0 |        0 |        0 |    100% |           |
@@ -239,7 +248,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **12023** |  **154** | **1984** |   **82** | **98%** |           |
+| **TOTAL**                                                                    | **12616** |  **154** | **2158** |   **83** | **98%** |           |
 
 
 ## Setup coverage badge
