@@ -13,6 +13,10 @@
 
 # 2.28.2
 
+* API:
+    * Create a job together with its working directories, in a single database commit.
+* Runner:
+    * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 
