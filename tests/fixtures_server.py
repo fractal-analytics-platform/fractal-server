@@ -11,6 +11,7 @@ from httpx import ASGITransport
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import close_all_sessions
 
 from fractal_server.app.models import LinkUserGroup
 from fractal_server.app.models import Profile
@@ -150,7 +151,7 @@ async def db_create_tables():
     metadata.create_all(engine)
 
     yield
-
+    close_all_sessions()
     metadata.drop_all(engine)
     engine.dispose()
     await engine_async.dispose()
