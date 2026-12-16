@@ -132,6 +132,9 @@ async def test_not_implemented_errors(tmp_path: Path):
         with pytest.raises(NotImplementedError):
             runner._fetch_artifacts(finished_slurm_jobs=[])
 
+        with pytest.raises(NotImplementedError):
+            runner._list_existing_slurm_jobs(since=0)
+
 
 async def test_get_finished_jobs(tmp_path: Path):
     recoverable_msg = """
