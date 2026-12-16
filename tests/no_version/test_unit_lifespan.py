@@ -62,27 +62,27 @@ async def test_app_with_lifespan(
         # Create a dedicated session, since the `lifespan` tear-down block
         # will dispose of the engine - with the risk of unsafe connection
         # closing operations.
-        async for db in get_async_db():
+        async for db_tmp in get_async_db():
             task = await task_factory(
                 user_id=user.id,
                 name="task",
-                db=db,
+                db=db_tmp,
             )
             project = await project_factory(
                 user,
-                db=db,
+                db=db_tmp,
             )
             workflow = await workflow_factory(
                 project_id=project.id,
-                db=db,
+                db=db_tmp,
             )
             dataset1 = await dataset_factory(
                 project_id=project.id,
                 name="ds-1",
-                db=db,
+                db=db_tmp,
             )
             await _workflow_insert_task(
-                workflow_id=workflow.id, task_id=task.id, db=db, order=0
+                workflow_id=workflow.id, task_id=task.id, db=db_tmp, order=0
             )
             # Create job with submitted status
             job = await job_factory(
@@ -92,7 +92,7 @@ async def test_app_with_lifespan(
                 status="submitted",
                 working_dir=tmp_path.as_posix(),
                 last_task_index=0,
-                db=db,
+                db=db_tmp,
             )
 
             # append submitted job to jobs status
