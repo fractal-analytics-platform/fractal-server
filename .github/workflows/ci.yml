@@ -45,7 +45,7 @@ jobs:
         env:
           COVERAGE_FILE: coverage-data-other-${{ matrix.python-version }}
           DO_NOT_USE_DOCKER: 1
-        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest -vv -s tests/no_version/test_unit_models_base.py::test_json_array_of_timestamps_nested_in_json_column tests/no_version/test_unit_lifespan.py::test_lifespan_slurm_ssh
+        run: uv run --frozen coverage run --concurrency=thread,greenlet,multiprocessing -m pytest --ignore=tests/v2/test_06_tasks_lifecycle/ -vv -m "not (container or oauth or basic_auth)" --ignore tests/v2/test_03_api --durations 0 -s
 
       - name: Upload coverage data
         uses: actions/upload-artifact@v7.0.2
