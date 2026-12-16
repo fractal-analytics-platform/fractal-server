@@ -301,6 +301,7 @@ def slurm_rest_resource_profile_fake_objects(
 @pytest.fixture(scope="function")
 def local_resource_profile_db(
     local_resource_profile_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = local_resource_profile_objects
     return _add_resource_profile_to_db(res=res, prof=prof)
@@ -309,6 +310,7 @@ def local_resource_profile_db(
 @pytest.fixture(scope="function")
 def slurm_sudo_resource_profile_db(
     slurm_sudo_resource_profile_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_sudo_resource_profile_objects[:]
     return _add_resource_profile_to_db(res=res, prof=prof)
@@ -317,6 +319,7 @@ def slurm_sudo_resource_profile_db(
 @pytest.fixture(scope="function")
 def slurm_ssh_resource_profile_db(
     slurm_ssh_resource_profile_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_ssh_resource_profile_objects[:]
     return _add_resource_profile_to_db(res=res, prof=prof)
@@ -325,6 +328,7 @@ def slurm_ssh_resource_profile_db(
 @pytest.fixture(scope="function")
 def slurm_ssh_resource_profile_fake_db(
     slurm_ssh_resource_profile_fake_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_ssh_resource_profile_fake_objects[:]
     return _add_resource_profile_to_db(res=res, prof=prof)
@@ -333,6 +337,7 @@ def slurm_ssh_resource_profile_fake_db(
 @pytest.fixture(scope="function")
 def slurm_rest_resource_profile_db(
     slurm_rest_resource_profile_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_rest_resource_profile_objects[:]
     return _add_resource_profile_to_db(res=res, prof=prof)
@@ -341,6 +346,7 @@ def slurm_rest_resource_profile_db(
 @pytest.fixture(scope="function")
 def slurm_rest_resource_profile_fake_db(
     slurm_rest_resource_profile_fake_objects: tuple[Resource, Profile],
+    db_create_tables,
 ) -> tuple[Resource, Profile]:
     res, prof = slurm_rest_resource_profile_fake_objects[:]
     return _add_resource_profile_to_db(res=res, prof=prof)
