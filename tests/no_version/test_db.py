@@ -162,3 +162,29 @@ async def test_reusing_id(db):
 
     # Assert IDs lists are disjoined
     assert set(new_user_id_list).isdisjoint(set(user_id_list))
+
+
+async def test_session_contexts(db_create_tables):
+    """
+    Test several approaches for getting a db session.
+    """
+
+    # FastAPI dependencies
+
+    async for session in DB.get_async_db():
+        user_or_none = await session.get(UserOAuth, 1)
+        assert user_or_none is None
+
+    with next(DB.get_sync_db()) as session:
+        user_or_none = session.get(UserOAuth, 1)
+        assert user_or_none is None
+
+    # Context managers
+
+    async with DB.session_maker_async() as session:
+        user_or_none = await session.get(UserOAuth, 1)
+        assert user_or_none is None
+
+    with DB.session_maker_sync() as session:
+        user_or_none = session.get(UserOAuth, 1)
+        assert user_or_none is None

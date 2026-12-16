@@ -141,8 +141,8 @@ async def db_create_tables():
     # https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
     # and
     # https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache.
-    DB.set_sync_db()
-    DB.set_async_db()
+    DB._set_sync_db()
+    DB._set_async_db()
 
     engine = DB.engine_sync()
     engine_async = DB.engine_async()
@@ -151,6 +151,7 @@ async def db_create_tables():
     metadata.create_all(engine)
 
     yield
+
     close_all_sessions()
     metadata.drop_all(engine)
     engine.dispose()
