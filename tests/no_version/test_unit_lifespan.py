@@ -159,7 +159,7 @@ async def test_lifespan_shutdown_raise_error(
     override_settings_factory,
     monkeypatch,
     caplog,
-    db,
+    db_create_tables,
 ):
     # Mock set_logger to set propagate=True
     from fractal_server.logger import set_logger
@@ -195,7 +195,7 @@ async def test_lifespan_shutdown_raise_error(
     assert any(record.message == log_text for record in caplog.records)
 
 
-async def test_lifespan_slurm_ssh(override_settings_factory, db):
+async def test_lifespan_slurm_ssh(override_settings_factory, db_create_tables):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SSH)
     app = FastAPI()
     async with lifespan(app):
