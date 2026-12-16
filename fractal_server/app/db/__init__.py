@@ -112,7 +112,7 @@ class DB:
         try:
             return cls._sync_session_maker()
         except AttributeError:
-            cls._set_async_db()
+            cls._set_sync_db()
             return cls._sync_session_maker()
 
     @classmethod
