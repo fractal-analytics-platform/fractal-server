@@ -1,5 +1,4 @@
 import pytest
-from sqlalchemy.orm import Session
 
 from fractal_server.app.routes.api.v2 import job as job_module
 from fractal_server.app.schemas.v2 import ResourceType
@@ -66,18 +65,14 @@ async def test_run_squeue_error(
     fractal_ssh: FractalSSH,
     slurm_ssh_resource_profile_db,
     MockCurrentUser,
-    db_sync: Session,
     override_settings_factory,
+    db_create_tables,
 ):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SSH)
     resource, profile = slurm_ssh_resource_profile_db[:]
     resource.host = "invalid.example.org"
 
-    _add_resource_profile_to_db(
-        res=resource,
-        prof=profile,
-        db_sync=db_sync,
-    )
+    _add_resource_profile_to_db(res=resource, prof=profile)
 
     async with MockCurrentUser(
         is_verified=True,
