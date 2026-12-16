@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi_users.exceptions import UserAlreadyExists
 
-from fractal_server.app.db import get_async_db
+from fractal_server.app.db import DB
 from fractal_server.app.models import OAuthAccount
 from fractal_server.app.models import UserOAuth
 from fractal_server.app.security import get_user_db
@@ -56,7 +56,7 @@ async def test_oauth_callback(
     await db.commit()
     await db.close()
 
-    async for db_session in get_async_db():
+    async with DB.session_maker_async() as db_session:
         async for user_db in get_user_db(db_session):
             async for um in get_user_manager(user_db=user_db):
                 # User is found via `um.get_by_oauth_account`

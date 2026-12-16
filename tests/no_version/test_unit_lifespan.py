@@ -4,7 +4,7 @@ import os
 from fastapi import FastAPI
 from sqlalchemy import select
 
-from fractal_server.app.db import get_async_db
+from fractal_server.app.db import DB
 from fractal_server.app.models import UserGroup
 from fractal_server.app.models.security import UserOAuth
 from fractal_server.app.models.v2.job import JobV2
@@ -62,7 +62,7 @@ async def test_app_with_lifespan(
         # Create a dedicated session, since the `lifespan` tear-down block
         # will dispose of the engine - with the risk of unsafe connection
         # closing operations.
-        async for db_tmp in get_async_db():
+        async with DB.session_maker_async() as db_tmp:
             task = await task_factory(
                 user_id=user.id,
                 name="task",
