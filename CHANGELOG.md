@@ -5,7 +5,7 @@
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 * Task collection:
-    * Use `apptainer exec --nv` for tasks with `needs_gpu=True` (\#3537).
+    * Add `--nv` to `apptainer exec` commands (\#3537).
 
 # 2.28.1
 
