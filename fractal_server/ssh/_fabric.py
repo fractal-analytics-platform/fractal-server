@@ -47,28 +47,35 @@ class SSHConfig(BaseModel):
     key_path: str
 
 
-def retry_if_socket_error(func):
+def retry(func):
+    """
+    Decorator for `FractalSSH` methods to be retried.
+
+    For `paramiko` exceptions (`NoValidConnectionsError` or `SSHException`),
+    always retry the function once after calling `refresh_connection`.
+    For `OSError`, only retry if the error message includes "Socket is closed" -
+    to avoid a retry for unrelated errors.
+    """
+
     @wraps(func)
     def func_with_retry(*args, **kwargs):
         self = args[0]
         try:
             return func(*args, **kwargs)
-        except NoValidConnectionsError as e:
-            self.logger.warning(
-                f"Socket error type: {e.__class__.__name__}, {e}"
-            )
+        except (NoValidConnectionsError, SSHException) as e:
+            self.logger.warning(f"Error type: {e.__class__.__name__}, {e}")
             self.logger.warning("Now refresh connection")
             self.refresh_connection()
             self.logger.warning(f"Now retry {func.__name__}")
             return func(*args, **kwargs)
         except OSError as e:
-            self.logger.warning(f"OSError {e}")
-            if "Socket is closed" in str(e):
-                self.logger.warning("Now refresh connection")
-                self.refresh_connection()
-                self.logger.warning(f"Now retry {func.__name__}")
-                return func(*args, **kwargs)
-            raise e
+            if "Socket is closed" not in str(e):
+                raise e
+            self.logger.warning(f"Error type: {e.__class__.__name__}, {e}")
+            self.logger.warning("Now refresh connection")
+            self.refresh_connection()
+            self.logger.warning(f"Now retry {func.__name__}")
+            return func(*args, **kwargs)
 
     return func_with_retry
 
@@ -231,7 +238,7 @@ class FractalSSH:
         """
         return self._connection.sftp()
 
-    @retry_if_socket_error
+    @retry
     def read_remote_json_file(self, filepath: str) -> dict[str, Any]:
         self.logger.info(f"START reading remote JSON file {filepath}.")
         with _acquire_lock_with_timeout(
@@ -254,7 +261,7 @@ class FractalSSH:
         self.logger.info(f"END reading remote JSON file {filepath}.")
         return data
 
-    @retry_if_socket_error
+    @retry
     def read_remote_text_file(self, filepath: str) -> dict[str, Any]:
         """
         Read a remote text file into a string.
@@ -366,7 +373,7 @@ class FractalSSH:
         close_logger(get_logger(self.logger_name))
         close_logger(get_logger(SSH_MONITORING_LOGGER_NAME))
 
-    @retry_if_socket_error
+    @retry
     def run_command(
         self,
         *,
@@ -411,9 +418,9 @@ class FractalSSH:
             self.logger.debug("STDERR:")
             self.logger.debug(res.stderr)
             return res.stdout
-        # Case 2: Command fails with a connection error
-        except NoValidConnectionsError as e:
-            raise NoValidConnectionsError(errors=e.errors)
+        # Case 2: Command fails with a known error and it may be retried
+        except (NoValidConnectionsError, SSHException, OSError) as e:
+            raise e
         except UnexpectedExit as e:
             # Case 3: Command fails with an actual error
             error_msg = (
@@ -431,7 +438,7 @@ class FractalSSH:
             )
             raise FractalSSHUnknownError(f"{type(e)}: {str(e)}")
 
-    @retry_if_socket_error
+    @retry
     def send_file(
         self,
         *,
@@ -472,7 +479,7 @@ class FractalSSH:
                 ),
             )
 
-    @retry_if_socket_error
+    @retry
     def fetch_file(
         self,
         *,
@@ -550,7 +557,7 @@ class FractalSSH:
             cmd = f"rm -r {folder}"
             self.run_command(cmd=cmd)
 
-    @retry_if_socket_error
+    @retry
     def write_remote_file(
         self,
         *,
@@ -589,7 +596,7 @@ class FractalSSH:
         elapsed = time.perf_counter() - t_start
         self.logger.info(f"[write_remote_file] END, {elapsed=} s ({path}).")
 
-    @retry_if_socket_error
+    @retry
     def remote_exists(self, path: str) -> bool:
         """
         Return whether a remote file/folder exists

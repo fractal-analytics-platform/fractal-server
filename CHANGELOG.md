@@ -1,11 +1,9 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# Unreleased
+# 2.28.2 (unreleased)
 
-* Internal:
-    * Make `cleanup_after_shutdown` a sync function (\#3530).
-* Testing:
-    * Mark all warnings as errors in pytest (\#3530).
+* SSH:
+    * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 
 # 2.28.1
 
@@ -919,7 +917,7 @@ resource&profile concepts, and a review of the application settings.
 * Internal
     * Improve type hints (\#2739).
 * SSH:
-    * Add a decorator to open a new connection (socket) if the decorated function hits a `NoValidConnectionError` or a `OSError` (\#2747).
+    * Add a decorator to open a new connection (socket) if the decorated function hits a `NoValidConnectionsError` or a `OSError` (\#2747).
     * Remove multiple-attempts logic (\#2747).
 
 # 2.15.7
@@ -1487,7 +1485,7 @@ Note: this version fixes a bug introduced in version 2.10.1.
     * Add `FractalSSH.remote_exists` method (\#2008).
     * Drop `FractalSSH.{_get,_put}` wrappers of `SFTPClient` methods (\#2077).
     * Try re-opening the connection in `FractalSSH.check_connection` when an error occurs (\#2035).
-    * Move `NoValidConnectionError` exception handling into `FractalSSH.log_and_raise` method (\#2070).
+    * Move `NoValidConnectionsError` exception handling into `FractalSSH.log_and_raise` method (\#2070).
     * Improve closed-socket testing (\#2076).
 * App:
    * Add `FRACTAL_VIEWER_AUTHORIZATION_SCHEME` and `FRACTAL_VIEWER_BASE_FOLDER` configuration variables (\#2096).
