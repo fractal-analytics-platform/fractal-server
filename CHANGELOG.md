@@ -2,8 +2,16 @@
 
 # 2.28.2 (unreleased)
 
+* Runner:
+    * Add SLURM REST runner, for the new `slurm_rest` resource type: SLURM jobs are submitted, polled and cancelled through `slurmrestd` with the user's SSO token (\#3509, \#3510, \#3524, \#3531).
+* API:
+    * Query `slurmrestd` in `GET /api/v2/job/squeue/` for `slurm_rest` resources (\#3531).
+* Database:
+    * Allow `slurm_rest` in `resource.type` (\#3524).
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
+* Dependencies:
+    * Add `pyjwt` (\#3510).
 
 # 2.28.1
 
