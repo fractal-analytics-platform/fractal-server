@@ -193,7 +193,7 @@ def register_routers(app):
 
 @pytest.fixture
 async def client(
-    app: FastAPI, register_routers, db
+    app: FastAPI, register_routers, db_create_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     async with (
         AsyncClient(
@@ -206,7 +206,7 @@ async def client(
 
 @pytest.fixture
 async def registered_client(  # FIXME maybe remove?
-    app: FastAPI, register_routers, db
+    app: FastAPI, register_routers, db_create_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "test@test.com"
     PWD = "12345"
@@ -235,7 +235,7 @@ async def registered_client(  # FIXME maybe remove?
 
 @pytest.fixture
 async def registered_superuser_client(
-    app: FastAPI, register_routers, db, local_resource_profile_db
+    app: FastAPI, register_routers, db_create_tables, local_resource_profile_db
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "some-admin@example.org"
     PWD = "some-admin-password"
