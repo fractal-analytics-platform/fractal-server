@@ -164,7 +164,7 @@ async def test_reusing_id(db):
     assert set(new_user_id_list).isdisjoint(set(user_id_list))
 
 
-async def test_session_contexts(db_create_tables):
+async def test_session_contexts(db_tables):
     """
     Test several approaches for getting a db session.
     """

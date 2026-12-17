@@ -66,7 +66,7 @@ async def test_run_squeue_error(
     slurm_ssh_resource_profile_db,
     MockCurrentUser,
     override_settings_factory,
-    db_create_tables,
+    db_tables,
 ):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SSH)
     resource, profile = slurm_ssh_resource_profile_db[:]

@@ -133,7 +133,7 @@ def test_init_db_data_from_file(
     assert "TOKIO_WORKER_THREADS" in db_resource.tasks_pixi_config
 
 
-def test_init_db_data_failure(db_create_tables, tmp_path: Path):
+def test_init_db_data_failure(db_tables, tmp_path: Path):
     bad_json_file = tmp_path / "bad.json"
     with bad_json_file.open("w") as f:
         json.dump({"invalid": "resource"}, f)

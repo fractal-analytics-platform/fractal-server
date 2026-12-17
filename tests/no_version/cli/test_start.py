@@ -17,7 +17,7 @@ COMMANDS = [
 
 
 @pytest.mark.parametrize("cmd", COMMANDS)
-def test_startup_commands(cmd, db_create_tables):
+def test_startup_commands(cmd, db_tables):
     """
     From `man timeout`, exit code 124 is for when COMMAND times out,
     and --preserve-status is not specified.

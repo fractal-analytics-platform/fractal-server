@@ -154,7 +154,7 @@ async def db_engines():
 
 
 @pytest.fixture(scope="function")
-async def db_create_tables(db_engines):
+async def db_tables(db_engines):
     """
     Create tables and then drop them.
     """
@@ -166,13 +166,13 @@ async def db_create_tables(db_engines):
 
 
 @pytest.fixture
-async def db(db_create_tables):
+async def db(db_tables):
     async with DB.session_maker_async() as session:
         yield session
 
 
 @pytest.fixture
-async def db_sync(db_create_tables):
+async def db_sync(db_tables):
     with DB.session_maker_sync() as session:
         yield session
 
@@ -198,7 +198,7 @@ def register_routers(app):
 
 @pytest.fixture
 async def client(
-    app: FastAPI, register_routers, db_create_tables
+    app: FastAPI, register_routers, db_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     async with (
         AsyncClient(
@@ -211,7 +211,7 @@ async def client(
 
 @pytest.fixture
 async def registered_client(  # FIXME maybe remove?
-    app: FastAPI, register_routers, db_create_tables
+    app: FastAPI, register_routers, db_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "test@test.com"
     PWD = "12345"
@@ -240,7 +240,7 @@ async def registered_client(  # FIXME maybe remove?
 
 @pytest.fixture
 async def registered_superuser_client(
-    app: FastAPI, register_routers, db_create_tables, local_resource_profile_db
+    app: FastAPI, register_routers, db_tables, local_resource_profile_db
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "some-admin@example.org"
     PWD = "some-admin-password"
