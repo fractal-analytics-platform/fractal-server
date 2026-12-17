@@ -135,7 +135,7 @@ async def db_engines():
     """
     Setup engines and then dispose of them
 
-    Calling both `_set_sync_db` and `_set_async_db` guarantees that both engines
+    Calling both the sync and async set methods guarantees that both engines
     are created. This was needed for our Postgresql-based CI in the past, due to
     the presence of Enums. See
     https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
