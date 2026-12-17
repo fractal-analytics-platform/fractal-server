@@ -24,6 +24,8 @@
 
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
+* Task collection:
+    * Add `--nv` to `apptainer exec` commands (\#3537).
 
 # 2.28.1
 

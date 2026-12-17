@@ -155,7 +155,7 @@ async def test_task_collection_apptainer_ssh(
         debug(task.command_non_parallel, task.command_parallel)
         command = task.command_non_parallel or task.command_parallel
         sif_path = Path(task_group.path, SIF_FILENAME).as_posix()
-        assert command.startswith("/usr/bin/apptainer exec ")
+        assert command.startswith("/usr/bin/apptainer exec --nv ")
         assert f" {sif_path} pixi run --as-is " in command
         assert f" /{SOURCE_DIR_NAME}/" in command
 
