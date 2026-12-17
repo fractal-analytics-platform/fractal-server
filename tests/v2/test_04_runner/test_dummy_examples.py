@@ -31,46 +31,46 @@ async def _find_last_history_run() -> HistoryUnit:
 
 
 async def add_history_image_cache(
-    db,
     dataset_id: int,
     wftask_id: int,
     job_id: int,
     zarr_urls: list[str],
     status: str = "submitted",
 ):
-    hr = HistoryRun(
-        dataset_id=dataset_id,
-        workflowtask_id=wftask_id,
-        job_id=job_id,
-        workflowtask_dump={},
-        task_group_dump={},
-        status=status,
-        num_available_images=len(zarr_urls),
-    )
-    db.add(hr)
-    await db.commit()
-    await db.refresh(hr)
-
-    hu = HistoryUnit(
-        status=status,
-        zarr_urls=zarr_urls,
-        history_run_id=hr.id,
-        logfile="/fake/logs",
-    )
-    db.add(hu)
-    await db.commit()
-    await db.refresh(hu)
-
-    for zarr_url in zarr_urls:
-        db.add(
-            HistoryImageCache(
-                dataset_id=dataset_id,
-                workflowtask_id=wftask_id,
-                zarr_url=zarr_url,
-                latest_history_unit_id=hu.id,
-            )
+    async with DB.session_maker_async() as db:
+        hr = HistoryRun(
+            dataset_id=dataset_id,
+            workflowtask_id=wftask_id,
+            job_id=job_id,
+            workflowtask_dump={},
+            task_group_dump={},
+            status=status,
+            num_available_images=len(zarr_urls),
         )
-    await db.commit()
+        db.add(hr)
+        await db.commit()
+        await db.refresh(hr)
+
+        hu = HistoryUnit(
+            status=status,
+            zarr_urls=zarr_urls,
+            history_run_id=hr.id,
+            logfile="/fake/logs",
+        )
+        db.add(hu)
+        await db.commit()
+        await db.refresh(hu)
+
+        for zarr_url in zarr_urls:
+            db.add(
+                HistoryImageCache(
+                    dataset_id=dataset_id,
+                    workflowtask_id=wftask_id,
+                    zarr_url=zarr_url,
+                    latest_history_unit_id=hu.id,
+                )
+            )
+        await db.commit()
 
 
 @pytest.fixture()
@@ -319,7 +319,6 @@ async def test_dummy_remove_images(
     )
 
     await add_history_image_cache(
-        db=db,
         dataset_id=dataset.id,
         wftask_id=wftask.id,
         job_id=job.id,
