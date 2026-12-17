@@ -2,7 +2,7 @@ import asyncio
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from fractal_server.app.db import DB
+from fractal_server.app.db import get_async_db
 from fractal_server.app.db import get_sync_db
 from fractal_server.app.models.v2 import DatasetV2
 from fractal_server.app.models.v2 import JobV2
@@ -12,7 +12,7 @@ from fractal_server.app.schemas.v2 import JobStatusType
 
 
 async def prepare_data():
-    async with DB.session_maker_async() as db:
+    async for db in get_async_db():
         project = ProjectV2(name="my project")
         db.add(project)
         await db.commit()
@@ -51,7 +51,7 @@ async def prepare_data():
 
 
 def function1(dataset_id, job_id):
-    with DB.session_maker_sync() as db_sync:
+    with next(get_sync_db()) as db_sync:
         dataset = db_sync.get(DatasetV2, dataset_id)
         dataset.name = "NEW NAME"
         db_sync.merge(dataset)

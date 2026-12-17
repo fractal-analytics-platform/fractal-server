@@ -4,8 +4,8 @@ import pytest
 from devtools import debug  # noqa: F401
 from sqlalchemy import func
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from fractal_server.app.db import DB
 from fractal_server.app.models.v2 import DatasetV2
 from fractal_server.app.models.v2 import HistoryImageCache
 from fractal_server.app.models.v2 import HistoryRun
@@ -21,56 +21,65 @@ from .aux_get_dataset_attrs import _get_dataset_attrs
 from .execute_tasks import execute_tasks_mod
 
 
-async def _find_last_history_run() -> HistoryUnit:
-    async with DB.session_maker_async() as db:
-        res = await db.execute(
-            select(HistoryRun).order_by(HistoryRun.timestamp_started.desc())
-        )
-        last_history_run = res.scalars().first()
-        return last_history_run
+async def _find_last_history_unit(db: AsyncSession) -> HistoryUnit:
+    res = await db.execute(
+        select(HistoryUnit)
+        .join(HistoryRun, HistoryRun.id == HistoryUnit.history_run_id)
+        .order_by(HistoryRun.timestamp_started.desc())
+    )
+    last_history_unit = res.scalars().first()
+    return last_history_unit
+
+
+async def _find_last_history_run(db: AsyncSession) -> HistoryUnit:
+    res = await db.execute(
+        select(HistoryRun).order_by(HistoryRun.timestamp_started.desc())
+    )
+    last_history_run = res.scalars().first()
+    return last_history_run
 
 
 async def add_history_image_cache(
+    db,
     dataset_id: int,
     wftask_id: int,
     job_id: int,
     zarr_urls: list[str],
     status: str = "submitted",
 ):
-    async with DB.session_maker_async() as db:
-        hr = HistoryRun(
-            dataset_id=dataset_id,
-            workflowtask_id=wftask_id,
-            job_id=job_id,
-            workflowtask_dump={},
-            task_group_dump={},
-            status=status,
-            num_available_images=len(zarr_urls),
-        )
-        db.add(hr)
-        await db.commit()
-        await db.refresh(hr)
+    hr = HistoryRun(
+        dataset_id=dataset_id,
+        workflowtask_id=wftask_id,
+        job_id=job_id,
+        workflowtask_dump={},
+        task_group_dump={},
+        status=status,
+        num_available_images=len(zarr_urls),
+    )
+    db.add(hr)
+    await db.commit()
+    await db.refresh(hr)
 
-        hu = HistoryUnit(
-            status=status,
-            zarr_urls=zarr_urls,
-            history_run_id=hr.id,
-            logfile="/fake/logs",
-        )
-        db.add(hu)
-        await db.commit()
-        await db.refresh(hu)
+    hu = HistoryUnit(
+        status=status,
+        zarr_urls=zarr_urls,
+        history_run_id=hr.id,
+        logfile="/fake/logs",
+    )
+    db.add(hu)
+    await db.commit()
+    await db.refresh(hu)
 
-        for zarr_url in zarr_urls:
-            db.add(
-                HistoryImageCache(
-                    dataset_id=dataset_id,
-                    workflowtask_id=wftask_id,
-                    zarr_url=zarr_url,
-                    latest_history_unit_id=hu.id,
-                )
+    for zarr_url in zarr_urls:
+        db.add(
+            HistoryImageCache(
+                dataset_id=dataset_id,
+                workflowtask_id=wftask_id,
+                zarr_url=zarr_url,
+                latest_history_unit_id=hu.id,
             )
-        await db.commit()
+        )
+    await db.commit()
 
 
 @pytest.fixture()
@@ -319,6 +328,7 @@ async def test_dummy_remove_images(
     )
 
     await add_history_image_cache(
+        db=db,
         dataset_id=dataset.id,
         wftask_id=wftask.id,
         job_id=job.id,
@@ -1063,7 +1073,7 @@ async def test_status_based_submission(
         )
 
     # Validate latest `HistoryRun` object
-    last_history_run = await _find_last_history_run()
+    last_history_run = await _find_last_history_run(db)
     assert last_history_run.status == HistoryUnitStatus.FAILED
 
     # Case 1: Run and succeed for no images (by requiring the UNSET ones)
