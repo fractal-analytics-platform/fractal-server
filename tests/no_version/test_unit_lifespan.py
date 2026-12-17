@@ -95,7 +95,7 @@ async def test_app_with_lifespan(
 async def test_lifespan_shutdown_empty_jobs_list(
     override_settings_factory,
     caplog,
-    db,
+    db_create_tables,
 ):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SUDO)
     caplog.set_level(logging.INFO)
@@ -139,7 +139,7 @@ async def test_lifespan_shutdown_raise_error(
     override_settings_factory,
     monkeypatch,
     caplog,
-    db,
+    db_create_tables,
 ):
     # Mock set_logger to set propagate=True
     from fractal_server.logger import set_logger
