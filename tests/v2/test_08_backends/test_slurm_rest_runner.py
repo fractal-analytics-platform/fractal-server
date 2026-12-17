@@ -22,7 +22,6 @@ from fractal_server.app.models.v2 import AccountingRecordSlurm
 from fractal_server.app.models.v2 import HistoryUnit
 from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.runner.exceptions import JobExecutionError
-from fractal_server.runner.executors.slurm_rest.client import SlurmRestClient
 from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
 from fractal_server.runner.task_files import MULTISUBMIT_PREFIX
 from fractal_server.runner.task_files import TaskFiles
@@ -333,12 +332,6 @@ async def test_rest_adopt(
                 _submit(runner, **submit_kwargs)
     (slurm_job_id,) = runner.job_ids
 
-    # TODO: remove after fractal-analytics-platform/fractal-containers#187
-    monkeypatch.setattr(
-        SlurmRestClient,
-        "list_accounting_jobs",
-        lambda self, *, start_time: [],
-    )
     # Resume
     with _get_runner(
         tmp777_path,
