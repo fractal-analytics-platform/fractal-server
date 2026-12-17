@@ -58,7 +58,7 @@ class DB:
             return cls._engine_async
 
     @classmethod
-    def session_maker_async(cls) -> async_sessionmaker[AsyncSession]:
+    def session_maker_async(cls) -> AsyncSession:
         """
         Return the async session maker if set, or create it and return it.
 
@@ -99,7 +99,7 @@ class DB:
             return cls._engine_sync
 
     @classmethod
-    def session_maker_sync(cls) -> sessionmaker[Session]:
+    def session_maker_sync(cls) -> Session:
         """
         Return the sync session maker if set, or create it and return it.
 
