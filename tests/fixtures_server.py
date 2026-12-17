@@ -13,6 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fractal_server.app.db import DB
+from fractal_server.app.db import get_async_db
+from fractal_server.app.db import get_sync_db
 from fractal_server.app.models import Base
 from fractal_server.app.models import LinkUserGroup
 from fractal_server.app.models import Profile
@@ -167,13 +169,13 @@ async def db_tables(db_engines):
 
 @pytest.fixture
 async def db(db_tables):
-    async with DB.session_maker_async() as session:
+    async for session in get_async_db():
         yield session
 
 
 @pytest.fixture
 async def db_sync(db_tables):
-    with DB.session_maker_sync() as session:
+    with next(get_sync_db()) as session:
         yield session
 
 
