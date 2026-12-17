@@ -1,6 +1,11 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.29.0 (unreleased)
+# 2.29.1
+
+* Testing:
+    * Do not run the `pip install` GHA for pull requests (\#3542).
+
+# 2.29.0
 
 * Runner:
     * Add SLURM REST runner, for the new `slurm_rest` resource type: SLURM jobs are submitted, polled and cancelled through `slurmrestd` with the user's SSO token (\#3509, \#3510, \#3524, \#3531).
