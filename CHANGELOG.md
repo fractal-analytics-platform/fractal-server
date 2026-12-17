@@ -2,6 +2,10 @@
 
 # 2.29.1 (unreleased)
 
+* Dependencies:
+    * Bump `fastapi` (\#3541).
+    * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
+    * Bump lock (\#3541).
 * Testing:
     * Do not run the `pip install` GHA for pull requests (\#3542).
 
