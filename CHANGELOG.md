@@ -1,5 +1,12 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# 2.29.1
+
+* Dependencies:
+    * Bump `fastapi` (\#3541).
+    * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
+    * Bump lock (\#3541).
+
 # 2.29.0 (unreleased)
 
 * Runner:
