@@ -2,11 +2,16 @@
 
 # 2.29.1 (unreleased)
 
+* Database:
+    * Adapt `DB` class to expose get-session context managers (\#3545).
 * Dependencies:
     * Bump `fastapi` (\#3541).
     * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
     * Bump lock (\#3541).
 * Testing:
+    * Reduce usage of db-session fixtures within other fixtures (\#3545).
+    * Extract engine-only fixture from create-table fixture (\#3545).
+    * Flag warnings as errors in pytest (\#3545).
     * Do not run the `pip install` GHA for pull requests (\#3542).
 
 # 2.29.0
