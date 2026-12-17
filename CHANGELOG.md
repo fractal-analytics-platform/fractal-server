@@ -1,6 +1,6 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.29.1
+# 2.29.1 (unreleased)
 
 * Testing:
     * Do not run the `pip install` GHA for pull requests (\#3542).
