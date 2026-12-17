@@ -3,7 +3,8 @@
 # 2.29.1 (unreleased)
 
 * Database:
-    * Adapt `DB` class to expose get-session context managers (\#3545).
+    * Adapt `DB` class so that it also exposes get-session context managers (\#3545).
+    * Remove usage of `async for` for db sessions (\#3545).
 * Dependencies:
     * Bump `fastapi` (\#3541).
     * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
