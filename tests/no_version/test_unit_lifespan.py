@@ -58,27 +58,10 @@ async def test_app_with_lifespan(
         # verify shutdown
         assert len(app.state.jobs) == 0
 
-        # Create a dedicated session, since the `lifespan` tear-down block
-        # will dispose of the engine - with the risk of unsafe connection
-        # closing operations.
-        task = await task_factory(
-            user_id=user.id,
-            name="task",
-            db=db,
-        )
-        project = await project_factory(
-            user,
-            db=db,
-        )
-        workflow = await workflow_factory(
-            project_id=project.id,
-            db=db,
-        )
-        dataset1 = await dataset_factory(
-            project_id=project.id,
-            name="ds-1",
-            db=db,
-        )
+        task = await task_factory(user_id=user.id, name="task")
+        project = await project_factory(user)
+        workflow = await workflow_factory(project_id=project.id)
+        dataset1 = await dataset_factory(project_id=project.id, name="ds-1")
         await _workflow_insert_task(
             workflow_id=workflow.id, task_id=task.id, db=db, order=0
         )
@@ -90,7 +73,6 @@ async def test_app_with_lifespan(
             status="submitted",
             working_dir=tmp_path.as_posix(),
             last_task_index=0,
-            db=db,
         )
 
         # append submitted job to jobs status
@@ -157,7 +139,7 @@ async def test_lifespan_shutdown_raise_error(
     override_settings_factory,
     monkeypatch,
     caplog,
-    db_tables,
+    db,
 ):
     # Mock set_logger to set propagate=True
     from fractal_server.logger import set_logger
@@ -193,7 +175,7 @@ async def test_lifespan_shutdown_raise_error(
     assert any(record.message == log_text for record in caplog.records)
 
 
-async def test_lifespan_slurm_ssh(override_settings_factory, db_tables):
+async def test_lifespan_slurm_ssh(override_settings_factory, db):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SSH)
     app = FastAPI()
     async with lifespan(app):
@@ -246,18 +228,7 @@ async def test_check_submitted_jobs(
     assert "There are 1 submitted job(s) at startup." in caplog.text
 
 
-async def test_check_submitted_jobs_no_db(db_engines, caplog):
-    """
-    NOTE: Without `db_engines`, we would hit an unraisable exception related to
-    ```
-    ResourceWarning: <psycopg.AsyncConnection object at 0x754a0ef0ee40>
-    was deleted while still open. Please use 'with' or '.close()' to close the
-    connection properly.
-
-    Exception ignored while calling deallocator
-    <function BaseConnection.__del__ at 0x743474d99dd0>: None
-    ```
-    """
+async def test_check_submitted_jobs_no_db(caplog):
     await _check_submitted_jobs(logger_name="test")
     assert "Unexpected error" in caplog.text
     assert "psycopg.errors.UndefinedTable" in caplog.text
