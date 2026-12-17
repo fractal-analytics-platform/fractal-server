@@ -141,8 +141,8 @@ async def db_engines():
     https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
     https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache
     """
-    DB._set_sync_db()
-    DB._set_async_db()
+    DB.set_sync_db()
+    DB.set_async_db()
 
     engine = DB.engine_sync()
     engine_async = DB.engine_async()

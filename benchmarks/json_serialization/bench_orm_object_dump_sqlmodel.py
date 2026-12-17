@@ -22,7 +22,7 @@ def profile(obj: BaseModel):
 
 
 if __name__ == "__main__":
-    DB._set_sync_db()
+    DB.set_sync_db()
     engine = DB.engine_sync()
     metadata = SQLModel.metadata
     metadata.create_all(engine)
