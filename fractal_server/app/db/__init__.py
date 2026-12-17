@@ -20,7 +20,7 @@ from fractal_server.syringe import Inject
 logger = set_logger(__name__)
 
 
-def _get_engine_atrs() -> dict[str, URL | str | bool | Callable]:
+def _get_engine_attrs() -> dict[str, URL | str | bool | Callable]:
     db_settings = Inject(get_db_settings)
     return dict(
         url=db_settings.DATABASE_URL,
@@ -54,7 +54,7 @@ class DB:
 
     @classmethod
     def set_async_db(cls) -> None:
-        cls._engine_async = create_async_engine(**_get_engine_atrs())
+        cls._engine_async = create_async_engine(**_get_engine_attrs())
         cls._async_session_maker = async_sessionmaker(
             cls._engine_async,
             class_=AsyncSession,
@@ -63,7 +63,7 @@ class DB:
 
     @classmethod
     def set_sync_db(cls) -> None:
-        cls._engine_sync = create_engine(**_get_engine_atrs())
+        cls._engine_sync = create_engine(**_get_engine_attrs())
         cls._sync_session_maker = sessionmaker(cls._engine_sync)
 
     @classmethod
