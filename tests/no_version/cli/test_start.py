@@ -1,8 +1,5 @@
-import os
 import shlex
-import signal
 import subprocess
-import time
 
 import pytest
 from devtools import debug
@@ -21,26 +18,11 @@ COMMANDS = [
 
 @pytest.mark.parametrize("cmd", COMMANDS)
 def test_startup_commands(cmd, db_create_tables):
+    """
+    From `man timeout`, exit code 124 is for when COMMAND times out,
+    and --preserve-status is not specified.
+    """
     debug(cmd)
-    p = subprocess.Popen(
-        shlex.split(f"uv run --frozen {cmd}"),
-        start_new_session=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-    )
-    debug(p)
-    with pytest.raises(subprocess.TimeoutExpired) as e:
-        p.wait(timeout=1.5)
-        out, err = p.communicate()
-        debug(p.returncode)
-        debug(out)
-        debug(err)
-        assert p.returncode == 0
-
-    debug("Now call killpg")
-    debug(p)
-    os.killpg(os.getpgid(p.pid), signal.SIGTERM)
-    # Wait a bit, so that the killpg ends before pytest ends
-    time.sleep(0.3)
-    debug(e.value)
+    out = subprocess.run(shlex.split(f"timeout 2 uv run --frozen {cmd}"))
+    debug(out)
+    assert out.returncode == 124
