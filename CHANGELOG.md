@@ -1,6 +1,26 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.28.2 (unreleased)
+# 2.29.1 (unreleased)
+
+* Dependencies:
+    * Bump `fastapi` (\#3541).
+    * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
+    * Bump lock (\#3541).
+* Testing:
+    * Do not run the `pip install` GHA for pull requests (\#3542).
+
+# 2.29.0
+
+* Runner:
+    * Add SLURM REST runner, for the new `slurm_rest` resource type: SLURM jobs are submitted, polled and cancelled through `slurmrestd` with the user's SSO token (\#3509, \#3510, \#3524, \#3531).
+* API:
+    * Query `slurmrestd` in `GET /api/v2/job/squeue/` for `slurm_rest` resources (\#3531).
+* Database:
+    * Allow `slurm_rest` in `resource.type` (\#3524).
+* Dependencies:
+    * Add `pyjwt` (\#3510).
+
+# 2.28.2
 
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).

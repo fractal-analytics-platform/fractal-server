@@ -1,6 +1,6 @@
 [project]
 name = "fractal-server"
-version = "2.28.2a0"
+version = "2.29.0"
 description = "Backend component of the Fractal analytics platform"
 authors = [
     { name="Tommaso Comparin", email="tommaso.comparin@exact-lab.it" },
@@ -23,14 +23,15 @@ classifiers = [
 ]
 
 dependencies = [
-    "fastapi>=0.165.0,<0.166.0",
+    "fastapi>=0.168.0,<0.169.0",
     "sqlalchemy[asyncio] >=2.1.1,<2.2.0",
     "fastapi-users[oauth] >=15,<16",
     "httpx-oauth >= 0.13",
     "httpx >=0.29.0,<0.30.0",
     "pwdlib",
-    "alembic >=1.13.1, <2.0.0",
-    "uvicorn>=0.54.0,<0.55.0",
+    "pyjwt >=2.15.0,<3.0.0",
+    "alembic >=1.20.0, <2.0.0",
+    "uvicorn>=0.58.0,<0.59.0",
     "uvicorn-worker == 0.4.0",
     "pydantic[email] >=2.14.0,<2.15.0",
     "pydantic-settings >=2.16.1,<2.17.0",
@@ -98,7 +99,7 @@ filterwarnings = [
 markers = ["container", "ssh", "fails_on_macos", "oauth", "basic_auth"]
 
 [tool.bumpver]
-current_version = "2.28.2a0"
+current_version = "2.29.0"
 version_pattern = "MAJOR.MINOR.PATCH[PYTAGNUM]"
 commit_message = "bump version {old_version} -> {new_version}"
 commit = true
