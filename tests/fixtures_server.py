@@ -11,9 +11,9 @@ from httpx import ASGITransport
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import close_all_sessions
 
 from fractal_server.app.db import DB
+from fractal_server.app.models import Base
 from fractal_server.app.models import LinkUserGroup
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
@@ -131,32 +131,38 @@ def override_oauth_settings_factory():
 
 
 @pytest.fixture(scope="function")
-async def db_create_tables():
-    from fractal_server.app.db import DB
-    from fractal_server.app.models.base import Base
+async def db_engines():
+    """
+    Setup engines and then dispose of them
 
-    # Calling both set_sync_db and set_async_db guarantees that a new pair of
-    # sync/async engines is created every time.
-    # This is needed for our Postgresql-based CI, due to the presence of Enums.
-    # See
-    # https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
-    # and
-    # https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache.
+    Calling both `_set_sync_db` and `_set_async_db` guarantees that both engines
+    are created. This was needed for our Postgresql-based CI in the past, due to
+    the presence of Enums. See
+    https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
+    https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache
+    """
     DB._set_sync_db()
     DB._set_async_db()
 
     engine = DB.engine_sync()
     engine_async = DB.engine_async()
 
-    metadata = Base.metadata
-    metadata.create_all(engine)
+    yield (engine, engine_async)
 
-    yield
-
-    close_all_sessions()
-    metadata.drop_all(engine)
     engine.dispose()
     await engine_async.dispose()
+
+
+@pytest.fixture(scope="function")
+async def db_create_tables(db_engines):
+    """
+    Create tables and then drop them.
+    """
+    engine, engine_async = db_engines
+    metadata = Base.metadata
+    metadata.create_all(engine)
+    yield
+    metadata.drop_all(engine)
 
 
 @pytest.fixture
