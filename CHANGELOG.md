@@ -1,13 +1,13 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.29.1
+# 2.29.1 (unreleased)
 
 * Dependencies:
     * Bump `fastapi` (\#3541).
     * Raise lower bounds for `pyjwt`, `alembic`, `uvicorn` (\#3541).
     * Bump lock (\#3541).
 
-# 2.29.0 (unreleased)
+# 2.29.0
 
 * Runner:
     * Add SLURM REST runner, for the new `slurm_rest` resource type: SLURM jobs are submitted, polled and cancelled through `slurmrestd` with the user's SSO token (\#3509, \#3510, \#3524, \#3531).
