@@ -3,8 +3,6 @@ name: pip-install
 on:
   push:
     branches: ["main", 'ihb-develop']
-  pull_request:
-    branches: ["main", 'ihb-develop']
 
 permissions: {}
 
