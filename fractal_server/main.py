@@ -44,7 +44,7 @@ async def _check_submitted_jobs(logger_name: str) -> None:
         stm = select(func.count(JobV2.id)).where(
             JobV2.status == JobStatusType.SUBMITTED
         )
-        async with DB.session_maker_async() as db:
+        async for db in DB.get_async_db():
             res = await db.execute(stm)
             num_jobs = res.scalar_one()
         if num_jobs > 0:
