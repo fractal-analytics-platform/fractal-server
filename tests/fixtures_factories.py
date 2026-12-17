@@ -38,12 +38,12 @@ from fractal_server.urls import normalize_url
 
 
 @pytest.fixture
-async def project_factory(db):
+async def project_factory(db: AsyncSession):
     """
     Factory that adds a ProjectV2 to the database
     """
 
-    async def __project_factory(user, **kwargs):
+    async def __project_factory(user, db: AsyncSession = db, **kwargs):
         resource_id = kwargs.get("resource_id", None)
         if resource_id is None:
             res = await db.execute(

@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 from pytest import TempdirFactory
 from sqlalchemy import select
-from sqlalchemy.orm import Session as DBSyncSession
 
+from fractal_server.app.db import DB
 from fractal_server.app.models import UserGroup
 from fractal_server.app.models import UserOAuth
 from fractal_server.app.models.v2 import Profile
@@ -89,37 +89,37 @@ def fractal_tasks_mock_collection(
 @pytest.fixture(scope="function")
 def fractal_tasks_mock_db(
     fractal_tasks_mock_collection,
-    db_sync: DBSyncSession,
     first_user: UserOAuth,
     default_user_group: UserGroup,
 ) -> dict[str, TaskV2]:
-    res = db_sync.execute(
-        select(Resource.id)
-        .join(Profile, Profile.resource_id == Resource.id)
-        .where(Profile.id == first_user.profile_id)
-    )
-    resource_id = res.scalar_one()
+    with DB.session_maker_sync() as db_sync:
+        res = db_sync.execute(
+            select(Resource.id)
+            .join(Profile, Profile.resource_id == Resource.id)
+            .where(Profile.id == first_user.profile_id)
+        )
+        resource_id = res.scalar_one()
 
-    task_group_obj = TaskGroupCreate(
-        origin="other",
-        pkg_name="fractal_tasks_mock",
-        user_id=first_user.id,
-        resource_id=resource_id,
-        user_group_id=default_user_group.id,
-        version="0",
-    )
-    task_group = TaskGroupV2(**task_group_obj.model_dump())
-    db_sync.add(task_group)
-    db_sync.commit()
-    db_sync.refresh(task_group)
-    db_sync.expunge(task_group)
+        task_group_obj = TaskGroupCreate(
+            origin="other",
+            pkg_name="fractal_tasks_mock",
+            user_id=first_user.id,
+            resource_id=resource_id,
+            user_group_id=default_user_group.id,
+            version="0",
+        )
+        task_group = TaskGroupV2(**task_group_obj.model_dump())
+        db_sync.add(task_group)
+        db_sync.commit()
+        db_sync.refresh(task_group)
+        db_sync.expunge(task_group)
 
-    task_group = create_db_tasks_and_update_task_group_sync(
-        task_group_id=task_group.id,
-        task_list=fractal_tasks_mock_collection["task_list"],
-        db=db_sync,
-    )
-    return {task.name: task for task in task_group.task_list}
+        task_group = create_db_tasks_and_update_task_group_sync(
+            task_group_id=task_group.id,
+            task_list=fractal_tasks_mock_collection["task_list"],
+            db=db_sync,
+        )
+        return {task.name: task for task in task_group.task_list}
 
 
 @pytest.fixture(scope="function")
