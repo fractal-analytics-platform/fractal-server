@@ -4,10 +4,14 @@
 
 * API:
     * Create a job together with its working directories, in a single database commit.
+    * Add superuser endpoints `/admin/v2/resume/` to plan and apply the resume of orphaned jobs.
 * App lifetime:
     * Add `FRACTAL_SHUTDOWN_MODE`; with `detach`, a graceful shutdown leaves SLURM jobs running and jobs `submitted`, instead of cancelling and failing them.
+    * Add optional resume of orphaned jobs at server start (`FRACTAL_RESUME_ON_STARTUP`), run by one gunicorn worker (lock file), with the start time of the gunicorn master as cutoff (`FRACTAL_SERVER_BOOT_TIMESTAMP`).
 * Runner:
     * Detach SLURM runners from their jobs when a `detach` file appears in the job folder, without cancelling SLURM jobs or marking anything as failed.
+    * Add resume of orphaned jobs (cases C0 to C6) for runners that support it (`slurm_sudo` and `slurm_rest`), adopting the existing SLURM jobs of the interrupted task.
+    * List existing SLURM jobs of the `slurm_sudo` runner with `sacct` and `squeue`, for adoption.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
     * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (self mode).
 * SSH:

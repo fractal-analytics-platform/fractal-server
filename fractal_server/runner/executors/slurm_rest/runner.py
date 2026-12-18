@@ -2,6 +2,7 @@ import json
 import shlex
 import time
 from pathlib import Path
+from typing import ClassVar
 from typing import NoReturn
 from typing import Self
 from typing import override
@@ -60,6 +61,7 @@ class SlurmRestRunner(SlurmSSHRunner):
     """
 
     shared_config_class = JobRunnerConfigSLURMRest
+    supports_resume: ClassVar[bool] = True
     rest_client: SlurmRestClient
     slurm_home: str
     remote_path: str

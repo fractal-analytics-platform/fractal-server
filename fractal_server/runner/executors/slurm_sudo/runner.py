@@ -5,6 +5,7 @@ import shlex
 import subprocess  # nosec
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import ClassVar
 from typing import Self
 from typing import override
 
@@ -15,6 +16,18 @@ from fractal_server.runner.config import JobRunnerConfigSLURM
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.slurm_common.base_slurm_runner import (
     BaseSlurmRunner,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    ExistingSlurmJob,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    parse_existing_slurm_jobs,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    sacct_list_command,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    squeue_list_command,
 )
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
     SlurmJob,
@@ -72,6 +85,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
     slurm_user: str
     slurm_account: str | None = None
     self_mode: bool
+    supports_resume: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -87,6 +101,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
         slurm_account: str | None = None,
         fractal_job_id: int,
         resource_id: int,
+        adopt_since: int | None = None,
     ) -> None:
         """
         Set parameters that are the same for different Fractal tasks and for
@@ -113,6 +128,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
             slurm_account=slurm_account,
             fractal_job_id=fractal_job_id,
             resource_id=resource_id,
+            adopt_since=adopt_since,
         )
 
     @override
@@ -252,3 +268,23 @@ class SlurmSudoRunner(BaseSlurmRunner):
         )
         res = _subprocess_run_or_raise(cmd)
         return res.stdout
+
+    @override
+    def _list_existing_slurm_jobs(
+        self, *, since: int
+    ) -> list[ExistingSlurmJob]:
+        """
+        SLURM jobs of this Fractal job, from `sacct` (also jobs that left the
+        queue) and `squeue` (current state), both run as the SLURM user.
+        """
+        sacct_stdout = self._run_remote_cmd(
+            sacct_list_command(user=self.slurm_user, since=since)
+        )
+        squeue_stdout = self._run_remote_cmd(
+            squeue_list_command(user=self.slurm_user)
+        )
+        return parse_existing_slurm_jobs(
+            sacct_stdout=sacct_stdout,
+            squeue_stdout=squeue_stdout,
+            job_root=self.root_dir_remote.as_posix(),
+        )

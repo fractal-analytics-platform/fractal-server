@@ -55,6 +55,7 @@ def process_workflow(
     slurm_account: str | None = None,
     worker_init: str | None = None,
     fractal_ssh: FractalSSH | None = None,
+    adopt_since: int | None = None,
 ) -> None:
     """
     Run a workflow through a `slurm_sudo` backend.
@@ -87,6 +88,9 @@ def process_workflow(
         worker_init:
             Additional preamble lines for SLURM submission script.
             Only relevant for `slurm_sudo` and `slurm_ssh` backends.
+        adopt_since:
+            If set (resume of an orphaned job), adopt the existing SLURM
+            jobs started after this Unix timestamp, see `BaseSlurmRunner`.
     """
 
     # Set values of first_task_index and last_task_index
@@ -107,6 +111,7 @@ def process_workflow(
         slurm_account=slurm_account,
         fractal_job_id=job_id,
         resource_id=resource.id,
+        adopt_since=adopt_since,
     ) as runner:
         execute_tasks(
             wf_task_list=workflow.task_list[

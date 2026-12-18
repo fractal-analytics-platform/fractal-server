@@ -6,6 +6,7 @@ a cluster: `subprocess.run` is replaced by a fake that records commands.
 import shlex
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -13,11 +14,21 @@ import pytest
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
 from fractal_server.app.schemas.v2 import ResourceType
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    parse_existing_slurm_jobs,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    sacct_list_command,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    squeue_list_command,
+)
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (  # noqa
     SlurmJob,
 )
 from fractal_server.runner.executors.slurm_sudo.runner import SlurmSudoRunner
 from fractal_server.runner.executors.slurm_sudo.runner import _get_current_user
+from fractal_server.string_tools import validate_cmd
 from tests.fixtures_computational_settings import SLURM_CONFIG
 
 SUDO_PREFIX = ["sudo", "--set-home", "--non-interactive", "-u"]
@@ -172,3 +183,96 @@ def test_self_mode_failing_command(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", _fail)
     with pytest.raises(RuntimeError, match="sbatch: error"):
         runner._run_remote_cmd("sbatch --parsable /some/script.sh")
+
+
+ROOT = "/remote/proj_v2_0000001_wf_0000001_job_0000001_20261217_100000"
+SACCT_STDOUT = (
+    f"100|COMPLETED|{ROOT}/0_task/non_par-slurm-%j.out\n"
+    f"101|CANCELLED by 90531|{ROOT}/1_task/par-000000-slurm-%j.out\n"
+    f"102|RUNNING|{ROOT}/1_task/par-000001-slurm-%j.out\n"
+    # Other Fractal job, other file, non-Fractal job, array job
+    f"103|COMPLETED|{ROOT}_x/1_task/par-000000-slurm-%j.out\n"
+    f"104|COMPLETED|{ROOT}/1_task/par-000000-slurm-%j.err\n"
+    "105|COMPLETED|/home/user/slurm-%j.out\n"
+    f"106_1|COMPLETED|{ROOT}/1_task/par-000002-slurm-%j.out\n"
+)
+# Fields padded as by `squeue --Format`
+SQUEUE_STDOUT = (
+    f"102 COMPLETING {ROOT}/1_task/par-000001-slurm-%j.out \n"
+    f"107 PENDING    {ROOT}/1_task/par-000003-slurm-%j.out \n"
+)
+
+
+def test_parse_existing_slurm_jobs():
+    jobs = parse_existing_slurm_jobs(
+        sacct_stdout=SACCT_STDOUT,
+        squeue_stdout=SQUEUE_STDOUT,
+        job_root=f"{ROOT}/",
+    )
+    assert sorted(
+        (job.slurm_job_id, job.state, job.subfolder, job.prefix) for job in jobs
+    ) == [
+        ("100", "COMPLETED", "0_task", "non_par"),
+        ("101", "CANCELLED", "1_task", "par-000000"),
+        # The current state (`squeue`) wins
+        ("102", "COMPLETING", "1_task", "par-000001"),
+        ("107", "PENDING", "1_task", "par-000003"),
+    ]
+    assert (
+        parse_existing_slurm_jobs(
+            sacct_stdout="", squeue_stdout="", job_root=ROOT
+        )
+        == []
+    )
+
+
+def test_list_commands():
+    assert squeue_list_command(user="me") == (
+        "squeue --noheader --states=all --user me "
+        "--Format='JobID: ,State: ,STDOUT: '"
+    )
+    since = 1_800_000_000
+    start = datetime.fromtimestamp(since).strftime("%Y-%m-%dT%H:%M:%S")
+    assert sacct_list_command(user="me", since=since) == (
+        "sacct --noheader --parsable2 --allocations --user me "
+        f"--starttime {start} --format=JobID,State,StdOut"
+    )
+    # Valid for `_run_command_as_user`
+    validate_cmd(squeue_list_command(user="me"))
+    validate_cmd(sacct_list_command(user="me", since=since))
+
+
+@pytest.mark.parametrize("self_mode", [True, False])
+def test_list_existing_slurm_jobs(tmp_path: Path, monkeypatch, self_mode):
+    username = _get_current_user() if self_mode else OTHER_USER
+    job_root = (tmp_path / "user").as_posix()
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        cmd = _strip_sudo(args)
+        stdout = {
+            "sacct": SACCT_STDOUT.replace(ROOT, job_root),
+            "squeue": SQUEUE_STDOUT.replace(ROOT, job_root),
+        }.get(cmd[0], "")
+        return subprocess.CompletedProcess(
+            args=args, returncode=0, stdout=stdout, stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    runner = _runner(tmp_path, username=username)
+    calls.clear()
+    jobs = runner._list_existing_slurm_jobs(since=1_800_000_000)
+    assert sorted(job.slurm_job_id for job in jobs) == [
+        "100",
+        "101",
+        "102",
+        "107",
+    ]
+    sacct, squeue = calls
+    for args in (sacct, squeue):
+        assert (args[0] == "sudo") is not self_mode
+        cmd = _strip_sudo(args)
+        assert cmd[cmd.index("--user") + 1] == username
+    assert _strip_sudo(sacct)[0] == "sacct"
+    assert _strip_sudo(squeue)[0] == "squeue"

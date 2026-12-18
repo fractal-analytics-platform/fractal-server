@@ -4,6 +4,8 @@ SLURM jobs that already exist on the cluster, for the resume of a Fractal job.
 They are identified by the stdout path that SLURM stores for each job.
 """
 
+from datetime import datetime
+
 from pydantic import BaseModel
 
 # See `SlurmJob.slurm_stdout_remote_path`; SLURM keeps the `%j` placeholder
@@ -51,3 +53,73 @@ def parse_stdout_path(
     if not subfolder or not prefix or "/" in prefix:
         return None
     return subfolder, prefix
+
+
+def squeue_list_command(*, user: str) -> str:
+    """
+    `squeue` command listing the SLURM jobs of `user` (with stdout paths),
+    see `parse_existing_slurm_jobs`.
+
+    Args:
+        user: SLURM user.
+    """
+    return (
+        "squeue --noheader --states=all "
+        f"--user {user} --Format='JobID: ,State: ,STDOUT: '"
+    )
+
+
+def sacct_list_command(*, user: str, since: int) -> str:
+    """
+    `sacct` command listing the SLURM jobs of `user` (with stdout paths)
+    since a given time, see `parse_existing_slurm_jobs`.
+
+    Args:
+        user: SLURM user.
+        since: Unix timestamp.
+    """
+    start_time = datetime.fromtimestamp(since).strftime("%Y-%m-%dT%H:%M:%S")
+    return (
+        "sacct --noheader --parsable2 --allocations "
+        f"--user {user} --starttime {start_time} "
+        "--format=JobID,State,StdOut"
+    )
+
+
+def parse_existing_slurm_jobs(
+    *, sacct_stdout: str, squeue_stdout: str, job_root: str
+) -> list[ExistingSlurmJob]:
+    """
+    SLURM jobs of a Fractal job, from the outputs of `sacct_list_command`
+    (also jobs that left the queue) and `squeue_list_command` (current
+    state, which wins).
+
+    Args:
+        sacct_stdout: Output of `sacct_list_command`.
+        squeue_stdout: Output of `squeue_list_command`.
+        job_root: Remote folder of the Fractal job.
+    """
+    found = {}
+
+    def _add(slurm_job_id: str, state: str, stdout: str) -> None:
+        parsed = parse_stdout_path(stdout.strip(), job_root)
+        # Skip job steps, array and heterogeneous jobs (e.g. `123_4`)
+        if parsed is None or not slurm_job_id.isdigit() or not state:
+            return
+        found[slurm_job_id] = ExistingSlurmJob(
+            slurm_job_id=slurm_job_id,
+            # E.g. `CANCELLED by 1234`
+            state=state.split()[0],
+            subfolder=parsed[0],
+            prefix=parsed[1],
+        )
+
+    for line in sacct_stdout.splitlines():
+        fields = line.split("|", 2)
+        if len(fields) == 3:
+            _add(*fields)
+    for line in squeue_stdout.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) == 3:
+            _add(*fields)
+    return list(found.values())

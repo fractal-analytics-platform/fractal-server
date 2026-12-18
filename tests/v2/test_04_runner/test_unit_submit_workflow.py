@@ -239,3 +239,101 @@ async def test_submit_workflow_detached(
     assert (
         "the job stays submitted" in (working_dir / "workflow.log").read_text()
     )
+
+
+async def test_submit_workflow_resume(
+    tmp_path,
+    project_factory,
+    workflow_factory,
+    task_factory,
+    dataset_factory,
+    job_factory,
+    MockCurrentUser,
+    db,
+    local_resource_profile_objects,
+    slurm_sudo_resource_profile_objects,
+    monkeypatch,
+):
+    """
+    WHEN calling `submit_workflow` with `resume`
+    THEN the existing job folder is reused, a stale detach file is removed,
+        and the workflow restarts from `resume.first_task_index` with
+        `adopt_since`, if the runner supports resume
+    """
+    import fractal_server.runner.v2.submit_workflow
+    from fractal_server.runner.filenames import DETACH_FILENAME
+    from fractal_server.runner.v2.resume.spec import ResumeSpec
+
+    calls = []
+
+    def _process_workflow(**kwargs):
+        calls.append(kwargs)
+
+    monkeypatch.setattr(
+        fractal_server.runner.v2.submit_workflow,
+        "_get_process_workflow",
+        lambda resource_type: _process_workflow,
+    )
+    resume = ResumeSpec(
+        first_task_index=1, type_filters={"done0": True}, adopt_since=123
+    )
+
+    async with MockCurrentUser() as user:
+        project = await project_factory(user=user)
+        workflow = await workflow_factory(project_id=project.id)
+        for order in range(2):
+            task = await task_factory(user_id=user.id, name=f"task{order}")
+            await _workflow_insert_task(
+                workflow_id=workflow.id, task_id=task.id, db=db, order=order
+            )
+        jobs = []
+        for name in ("sudo", "local"):
+            dataset = await dataset_factory(project_id=project.id)
+            working_dir = tmp_path / name
+            working_dir.mkdir()
+            (working_dir / DETACH_FILENAME).touch()
+            jobs.append(
+                await job_factory(
+                    project_id=project.id,
+                    dataset_id=dataset.id,
+                    workflow_id=workflow.id,
+                    working_dir=working_dir.as_posix(),
+                    working_dir_user=(working_dir / "remote").as_posix(),
+                    status=JobStatusType.SUBMITTED,
+                )
+            )
+        db.expunge_all()
+
+        for job, (res, prof) in zip(
+            jobs,
+            [
+                slurm_sudo_resource_profile_objects,
+                local_resource_profile_objects,
+            ],
+        ):
+            submit_workflow(
+                workflow_id=workflow.id,
+                dataset_id=job.dataset_id,
+                job_id=job.id,
+                user_id=user.id,
+                resource=res,
+                profile=prof,
+                user_cache_dir=tmp_path / "cache",
+                resume=resume,
+            )
+
+    # Runner with resume
+    (kwargs,) = calls
+    assert kwargs["job_id"] == jobs[0].id
+    assert kwargs["first_task_index"] == 1
+    assert kwargs["job_type_filters"] == {"done0": True}
+    assert kwargs["adopt_since"] == 123
+    assert not (tmp_path / "sudo" / DETACH_FILENAME).exists()
+    job = await db.get(JobV2, jobs[0].id)
+    assert job.status == JobStatusType.DONE
+
+    # Runner without resume
+    job = await db.get(JobV2, jobs[1].id)
+    assert job.status == JobStatusType.FAILED
+    assert job.log.startswith("Job resumed after a server restart, from task 1")
+    assert "LocalRunner does not support resume" in job.log

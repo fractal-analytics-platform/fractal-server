@@ -1,5 +1,6 @@
 from enum import StrEnum
 from typing import Any
+from typing import ClassVar
 
 from fractal_server.app.schemas.v2.task import TaskType
 from fractal_server.logger import set_logger
@@ -65,12 +66,19 @@ logger = set_logger(__name__)
 class BaseRunner:
     """
     Base class for Fractal runners.
+
+    Attributes:
+        supports_resume:
+            Whether the runner can continue an orphaned job (see
+            `fractal_server.runner.v2.resume`), adopting its existing SLURM
+            jobs: its constructor accepts `adopt_since`.
     """
 
     shared_config: JobRunnerConfigLocal | JobRunnerConfigSLURM
     fractal_job_id: int
     resource_id: int
     executor_error_log: str | None = None
+    supports_resume: ClassVar[bool] = False
 
     def submit(
         self,
