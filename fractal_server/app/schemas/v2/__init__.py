@@ -46,6 +46,7 @@ from .resource import ValidResourceLocal  # noqa F401
 from .resource import ValidResourceSlurmRest  # noqa F401
 from .resource import ValidResourceSlurmSSH  # noqa F401
 from .resource import ValidResourceSlurmSudo  # noqa F401
+from .resource import is_resumable_resource_type  # noqa F401
 from .resource import is_ssh_resource_type  # noqa F401
 from .task import TaskCreate  # noqa F401
 from .task import TaskExport  # noqa F401

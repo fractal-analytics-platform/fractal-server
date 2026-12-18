@@ -36,6 +36,7 @@ from ._local import process_workflow as local_process_workflow
 from ._slurm_rest import process_workflow as slurm_rest_process_workflow
 from ._slurm_ssh import process_workflow as slurm_ssh_process_workflow
 from ._slurm_sudo import process_workflow as slurm_sudo_process_workflow
+from .resume import ResumeSpec
 
 
 class ProcessWorkflowType(Protocol):
@@ -111,6 +112,7 @@ def submit_workflow(
     profile: Profile,
     worker_init: str | None = None,
     fractal_ssh: FractalSSH | None = None,
+    resume: ResumeSpec | None = None,
 ) -> None:
     """
     Prepares a workflow and applies it to a dataset
@@ -144,6 +146,9 @@ def submit_workflow(
         fractal_ssh:
             SSH object, for when `resource.type` is `slurm_ssh` or
             `slurm_rest`.
+        resume:
+            If set, continue a job interrupted by a server restart (only for
+            resource types where `is_resumable_resource_type` is true).
     """
     # Declare runner backend and set `process_workflow` function
     logger_name = f"WF{workflow_id}_job{job_id}"
@@ -190,7 +195,9 @@ def submit_workflow(
                     )
                     os.umask(original_umask)
                 case ResourceType.SLURM_SSH | ResourceType.SLURM_REST:
-                    local_job_dir.mkdir(parents=True, exist_ok=False)
+                    local_job_dir.mkdir(
+                        parents=True, exist_ok=resume is not None
+                    )
 
         except Exception as e:
             error_type = type(e).__name__
@@ -229,9 +236,11 @@ def submit_workflow(
             log_file_path=log_file_path,
         )
         logger.info(
-            f'Start execution of workflow "{workflow.name}"; '
-            f"more logs at {str(log_file_path)}"
+            f"{'Start' if resume is None else 'RESUME'} execution of "
+            f'workflow "{workflow.name}"; more logs at {str(log_file_path)}'
         )
+        if resume is not None:
+            logger.debug(f"{resume=}")
         logger.debug(f"Resource name: {resource.name}")
         logger.debug(f"Profile name: {profile.name}")
         logger.debug(f"Username: {profile.username}")
@@ -253,6 +262,13 @@ def submit_workflow(
     try:
         process_workflow = _get_process_workflow(resource.type)
         logger.debug(f"Backend: {process_workflow.__module__}")
+        first_task_index = job.first_task_index
+        job_type_filters = job.type_filters
+        resume_kwargs = {}
+        if resume is not None:
+            first_task_index = resume.first_task_index
+            job_type_filters = resume.type_filters
+            resume_kwargs = dict(adopt_since=resume.adopt_since)
         process_workflow(
             workflow=workflow,
             dataset=dataset,
@@ -262,15 +278,16 @@ def submit_workflow(
             workflow_dir_remote=remote_job_dir,
             logger_name=logger_name,
             worker_init=worker_init,
-            first_task_index=job.first_task_index,
+            first_task_index=first_task_index,
             last_task_index=job.last_task_index,
             job_attribute_filters=job.attribute_filters,
-            job_type_filters=job.type_filters,
+            job_type_filters=job_type_filters,
             resource=resource,
             profile=profile,
             user_cache_dir=user_cache_dir,
             fractal_ssh=fractal_ssh,
             slurm_account=job.slurm_account,
+            **resume_kwargs,
         )
 
         logger.info(
