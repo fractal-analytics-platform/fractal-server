@@ -4,7 +4,7 @@ SLURM jobs that already exist on the cluster, for the resume of a Fractal job.
 They are identified by the stdout path that SLURM stores for each job.
 """
 
-from datetime import datetime
+import time
 
 from pydantic import BaseModel
 
@@ -69,19 +69,25 @@ def squeue_list_command(*, user: str) -> str:
     )
 
 
-def sacct_list_command(*, user: str, since: int) -> str:
+def sacct_list_command(*, user: str, since: int, now: int | None = None) -> str:
     """
     `sacct` command listing the SLURM jobs of `user` (with stdout paths)
     since a given time, see `parse_existing_slurm_jobs`.
 
+    The start time is relative to now (`now-<seconds>`), since `sacct` reads
+    absolute times in the time zone of the host where it runs.
+
     Args:
         user: SLURM user.
         since: Unix timestamp.
+        now: Unix timestamp of now (only for tests).
     """
-    start_time = datetime.fromtimestamp(since).strftime("%Y-%m-%dT%H:%M:%S")
+    if now is None:
+        now = int(time.time())
+    seconds = max(now - since, 0)
     return (
         "sacct --noheader --parsable2 --allocations "
-        f"--user {user} --starttime {start_time} "
+        f"--user {user} --starttime now-{seconds}seconds "
         "--format=JobID,State,StdOut"
     )
 

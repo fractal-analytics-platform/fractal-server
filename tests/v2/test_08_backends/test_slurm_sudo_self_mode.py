@@ -3,10 +3,11 @@
 a cluster: `subprocess.run` is replaced by a fake that records commands.
 """
 
+import re
 import shlex
 import subprocess
 import sys
-from datetime import datetime
+import time
 from pathlib import Path
 
 import pytest
@@ -231,12 +232,21 @@ def test_list_commands():
         "squeue --noheader --states=all --user me "
         "--Format='JobID: ,State: ,STDOUT: '"
     )
+    # 2027-01-15T08:00:00Z, two hours and five seconds before now
     since = 1_800_000_000
-    start = datetime.fromtimestamp(since).strftime("%Y-%m-%dT%H:%M:%S")
-    assert sacct_list_command(user="me", since=since) == (
+    now = 1_800_007_205
+    assert sacct_list_command(user="me", since=since, now=now) == (
         "sacct --noheader --parsable2 --allocations --user me "
-        f"--starttime {start} --format=JobID,State,StdOut"
+        "--starttime now-7205seconds --format=JobID,State,StdOut"
     )
+    # Never in the future
+    assert "--starttime now-0seconds " in sacct_list_command(
+        user="me", since=now + 10, now=now
+    )
+    # By default, relative to the current time
+    start = sacct_list_command(user="me", since=int(time.time()) - 60)
+    seconds = int(re.search(r"now-(\d+)seconds", start).group(1))
+    assert 60 <= seconds < 120
     # Valid for `_run_command_as_user`
     validate_cmd(squeue_list_command(user="me"))
     validate_cmd(sacct_list_command(user="me", since=since))
