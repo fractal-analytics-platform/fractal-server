@@ -1,5 +1,5 @@
 """
-Resume of interrupted jobs, triggered at server startup.
+Resume of interrupted jobs, at server startup or from the admin endpoints.
 
 See `fractal_server.runner.v2.resume` for the plan and its application.
 """
@@ -87,6 +87,7 @@ def resume_job(
     job_id: int,
     started_before: datetime,
     fractal_ssh_list: FractalSSHList | None,
+    force: bool = False,
 ) -> tuple[ResumePlan | None, dict[str, Any] | None]:
     """
     Plan and apply the resume of a job.
@@ -95,7 +96,9 @@ def resume_job(
         The plan (`None` if the job does not exist), and the arguments of
         `submit_workflow` if the job must run again.
     """
-    plan = plan_resume(job_id=job_id, started_before=started_before)
+    plan = plan_resume(
+        job_id=job_id, started_before=started_before, force=force
+    )
     if plan is None or plan.action == ResumeAction.NONE:
         return plan, None
     if plan.action != ResumeAction.RESUME:

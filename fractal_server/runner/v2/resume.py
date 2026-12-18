@@ -113,7 +113,9 @@ def _resume_marker(started_before: datetime) -> str:
     return f"{RESUME_MARKER}{started_before.isoformat()}"
 
 
-def plan_resume(*, job_id: int, started_before: datetime) -> ResumePlan | None:
+def plan_resume(
+    *, job_id: int, started_before: datetime, force: bool = False
+) -> ResumePlan | None:
     """
     Decide what to do with a job after a server restart, without changes.
 
@@ -122,6 +124,10 @@ def plan_resume(*, job_id: int, started_before: datetime) -> ResumePlan | None:
         started_before:
             Start of the current server: jobs started later are run by a
             live server process.
+        force:
+            Also plan a job started after the server start (e.g. left by
+            the crash of a single worker): the caller must make sure that
+            no server process runs it.
 
     Returns:
         The plan, or `None` if the job does not exist.
@@ -134,7 +140,7 @@ def plan_resume(*, job_id: int, started_before: datetime) -> ResumePlan | None:
         if job.status != JobStatusType.SUBMITTED:
             plan.reason = f"Job status is '{job.status}'."
             return plan
-        if job.start_timestamp >= started_before:
+        if job.start_timestamp >= started_before and not force:
             plan.reason = "Job started after the server start."
             return plan
         if _resume_marker(started_before) in (job.log or ""):

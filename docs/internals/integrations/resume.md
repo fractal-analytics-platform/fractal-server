@@ -30,7 +30,10 @@ With `FRACTAL_RESUME_JOBS_ON_STARTUP=true`, at server start (`fractal_server.app
 - each resumed job runs in a new thread, and is added to `app.state.jobs`;
 - the graceful shutdown is skipped (whatever `FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN`): jobs are left running at shutdown, and resumed at the next start.
 
-TODO: admin endpoints.
+Admin endpoints (`/admin/v2/resume/`, also with the setting off):
+
+- `GET /admin/v2/resume/`: the plan of each `submitted` job, without changes;
+- `POST /admin/v2/resume/job/{job_id}/`: resume or close one job, as at server start (422 if there is nothing to do, with the reason). With `force=true`, also a job started after the server start (e.g. left by the crash of a single worker): check first that no worker runs it, or it runs twice.
 
 ## Cases
 
@@ -70,7 +73,7 @@ TO DISCUSS IN REVIEW: is a manually raised `RESUME_MIN_VERSION` fine? Any sugges
 
 ### Limitations
 
-- **Crash of a single worker** (not of the whole server): not handled. Its jobs are resumable at the next server start. TODO: admin trigger to force the resume of one job (planned with `started_before` = now), once the admin has checked that no worker runs it; otherwise the job runs twice.
+- **Crash of a single worker** (not of the whole server): not handled automatically. Its jobs are resumed at the next server start, or by an admin with `POST /admin/v2/resume/job/{job_id}/?force=true`.
 - **Jobs that run only on images with a given status**, e.g. "run the workflow again on the images that failed": Fractal picks these images once, when the job starts, by their status in the first task of the job, and keeps that choice for all its tasks. As soon as the job starts a task, those statuses change, so after a restart the same images cannot be picked again and the job would run on other images. Such a job is resumed only if it had not started any task; otherwise it is marked as failed.
 - **Task settings edited during the run**, e.g. the user changes the arguments (or `meta`, or type filters) of a task in the web client while the job runs. A normal run ignores such edits: it reads the settings of all tasks once, when the job starts, and keeps them in memory only. A resumed job has lost that copy, so:
     - the interrupted task runs with the settings it had started with (saved in its run), so that its SLURM jobs can be adopted;

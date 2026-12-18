@@ -445,3 +445,54 @@ async def test_resume_jobs_on_startup_error(
     assert "RESUME boot=" not in (job.log or "")
     res = await db.execute(select(HistoryRun))
     assert len(res.scalars().all()) == 2
+
+
+async def test_resume_admin_endpoints(
+    app,
+    client,
+    monkeypatch,
+    make_job,
+    MockCurrentUser,
+    slurm_rest_resource_profile_fake_db,
+):
+    _, prof = slurm_rest_resource_profile_fake_db
+    async with MockCurrentUser(profile_id=prof.id) as user:
+        interrupted = await make_job(user, [DONE, SUBMITTED])
+    monkeypatch.setenv(SERVER_START_ENV_VAR, get_timestamp().isoformat())
+    async with MockCurrentUser(profile_id=prof.id) as user:
+        live = await make_job(user, [DONE, SUBMITTED])
+    calls = []
+    monkeypatch.setattr(
+        "fractal_server.app.routes.admin.v2.resume.submit_workflow",
+        lambda **kwargs: calls.append(kwargs["job_id"]),
+    )
+    app.state.fractal_ssh_list = FractalSSHList()
+    prefix = "/admin/v2/resume"
+
+    async with MockCurrentUser(is_superuser=True):
+        res = await client.get(f"{prefix}/")
+        assert res.status_code == 200
+        assert [(plan["job_id"], plan["action"]) for plan in res.json()] == [
+            (interrupted.id, "resume"),
+            (live.id, "none"),
+        ]
+
+        res = await client.post(f"{prefix}/job/{interrupted.id}/")
+        assert res.status_code == 200
+        assert res.json()["action"] == "resume"
+        assert calls == [interrupted.id]
+        assert app.state.jobs == [interrupted.id]
+        res = await client.post(f"{prefix}/job/{interrupted.id}/")
+        assert res.status_code == 422
+        assert "already resumed" in res.json()["detail"]
+
+        # E.g. left by the crash of a single worker
+        res = await client.post(f"{prefix}/job/{live.id}/")
+        assert res.status_code == 422
+        assert "after the server start" in res.json()["detail"]
+        res = await client.post(f"{prefix}/job/{live.id}/?force=true")
+        assert res.status_code == 200
+        assert calls == [interrupted.id, live.id]
+
+        res = await client.post(f"{prefix}/job/9999/")
+        assert res.status_code == 404
