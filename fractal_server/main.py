@@ -33,6 +33,9 @@ from .logger import config_uvicorn_loggers
 from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
+from .runner.detach import clear_detach_request
+from .runner.detach import install_detach_signal_handlers
+from .runner.detach import restore_signal_handlers
 from .syringe import Inject
 
 
@@ -129,6 +132,21 @@ async def lifespan(app: FastAPI):
 
     await _check_submitted_jobs(logger_name=logger_name)
 
+    clear_detach_request()
+    detach = (
+        _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
+        and settings.FRACTAL_SHUTDOWN_MODE == "detach"
+    )
+    replaced_signal_handlers = {}
+    if detach:
+        # Uvicorn waits for running jobs before the teardown below
+        replaced_signal_handlers = install_detach_signal_handlers()
+        logger_startup.info(
+            "FRACTAL_SHUTDOWN_MODE=detach: a shutdown leaves running jobs "
+            "submitted (detach on signals "
+            f"{[sig.name for sig in replaced_signal_handlers]})."
+        )
+
     config_uvicorn_loggers()
     logger_startup.info("END")
     reset_logger_handlers(logger_startup)
@@ -138,15 +156,11 @@ async def lifespan(app: FastAPI):
     logger_teardown = set_logger("lifespan.teardown")
     logger_teardown.info("START")
 
-    detach = (
-        _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
-        and settings.FRACTAL_SHUTDOWN_MODE == "detach"
-    )
     if detach:
+        restore_signal_handlers(replaced_signal_handlers)
         # Detach before closing SSH connections, that runners may be using
         try:
             await detach_after_shutdown(
-                jobs=app.state.jobs,
                 logger_name="fractal_server.lifespan",
             )
         except Exception as e:

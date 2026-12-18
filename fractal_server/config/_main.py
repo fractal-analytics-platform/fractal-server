@@ -46,7 +46,8 @@ class Settings(BaseSettings):
             and the jobs are marked as failed (see
             `FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN`). With `detach`, the runners
             stop following their SLURM jobs, which keep running, and the jobs
-            stay `submitted`, so that they can be resumed later.
+            stay `submitted`, so that they can be resumed later; SIGTERM and
+            SIGINT trigger the detach right away.
         FRACTAL_REGISTRATION_URL:
             The URL of an instance-specific Fractal-registration help page.
         FRACTAL_HELP_EMAIL:

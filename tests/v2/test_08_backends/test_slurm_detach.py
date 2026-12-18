@@ -10,6 +10,8 @@ from sqlalchemy import select
 
 from fractal_server.app.models.v2 import AccountingRecordSlurm
 from fractal_server.app.models.v2 import HistoryUnit
+from fractal_server.runner.detach import clear_detach_request
+from fractal_server.runner.detach import request_detach
 from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
@@ -190,4 +192,47 @@ async def test_detach_before_submission(
                 user_id=valid_user_id,
             )
     assert runner.submitted == []
+    assert await _unit_statuses(db, [history_unit_id]) == ["submitted"]
+
+
+async def test_submit_detach_request(
+    tmp_path: Path,
+    db,
+    history_run_mock,
+    history_mock_for_submit,
+    valid_user_id,
+):
+    """
+    A detach request of the process (from a signal or the lifespan) works as
+    the detach file.
+    """
+
+    class RequestingRunner(RunningSlurmRunner):
+        def run_squeue(self, *, job_ids: list[str]) -> str:
+            request_detach()
+            return "\n".join(f"{job_id} RUNNING" for job_id in job_ids)
+
+    _, history_unit_id, wftask_id = history_mock_for_submit
+    runner_kwargs = await _runner_kwargs(db, tmp_path, history_run_mock.job_id)
+    try:
+        with RequestingRunner(trigger_filename="", **runner_kwargs) as runner:
+            with pytest.raises(JobDetached):
+                runner.submit(
+                    base_command="true",
+                    workflow_task_order=0,
+                    workflow_task_id=wftask_id,
+                    task_name="fake-task-name",
+                    parameters=dict(zarr_urls=ZARR_URLS),
+                    history_unit_id=history_unit_id,
+                    task_files=get_dummy_task_files(
+                        tmp_path, component="0", is_slurm=True
+                    ),
+                    config=get_default_slurm_config(),
+                    task_type="non_parallel",
+                    user_id=valid_user_id,
+                )
+    finally:
+        clear_detach_request()
+    assert runner.scancelled == []
+    assert not runner.detach_file.exists()
     assert await _unit_statuses(db, [history_unit_id]) == ["submitted"]

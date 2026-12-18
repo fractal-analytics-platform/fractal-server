@@ -26,6 +26,7 @@ from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.logger import get_logger
 from fractal_server.logger import reset_logger_handlers
 from fractal_server.logger import set_logger
+from fractal_server.runner.detach import tracks_active_job
 from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.base_runner import BaseRunner
@@ -126,6 +127,7 @@ def fail_job(
     return
 
 
+@tracks_active_job
 def submit_workflow(
     *,
     workflow_id: int,
@@ -357,7 +359,6 @@ def submit_workflow(
             f'Detached from workflow "{workflow.name}", '
             "the job stays submitted."
         )
-        # Acknowledge the detach request, see `detach_after_shutdown`
         Path(job_working_dir, DETACH_FILENAME).unlink(missing_ok=True)
 
     except JobExecutionError as e:

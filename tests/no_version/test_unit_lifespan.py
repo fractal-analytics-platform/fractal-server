@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import os
+import signal
+import threading
 import time
 
 from fastapi import FastAPI
@@ -18,7 +20,12 @@ from fractal_server.app.security import _create_first_user
 from fractal_server.app.shutdown import detach_after_shutdown
 from fractal_server.main import _check_submitted_jobs
 from fractal_server.main import lifespan
-from fractal_server.runner.filenames import DETACH_FILENAME
+from fractal_server.runner.detach import clear_detach_request
+from fractal_server.runner.detach import get_active_jobs
+from fractal_server.runner.detach import install_detach_signal_handlers
+from fractal_server.runner.detach import is_detach_requested
+from fractal_server.runner.detach import restore_signal_handlers
+from fractal_server.runner.detach import track_active_job
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.ssh._fabric import FractalSSHList
 
@@ -252,9 +259,10 @@ async def test_lifespan_shutdown_detach(
     caplog,
 ):
     """
-    With `FRACTAL_SHUTDOWN_MODE=detach`, a shutdown writes a detach file
-    (and no shutdown file) for each submitted job, and leaves jobs submitted
-    even if no runner acknowledges.
+    With `FRACTAL_SHUTDOWN_MODE=detach`, the lifespan makes SIGTERM/SIGINT
+    request a detach, and a shutdown requests it and waits for the runners
+    of the process, writing no shutdown file and leaving jobs submitted, even
+    if a runner does not stop.
     """
     override_settings_factory(
         FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SUDO,
@@ -276,87 +284,97 @@ async def test_lifespan_shutdown_detach(
             working_dir=tmp_path.as_posix(),
             last_task_index=0,
         )
-    app = FastAPI()
-    async with lifespan(app):
-        app.state.jobs.append(job.id)
-        logging.getLogger("fractal_server.lifespan").propagate = True
-        caplog.set_level(logging.INFO)
-        await db.close()
 
-    assert not (tmp_path / SHUTDOWN_FILENAME).exists()
-    assert (tmp_path / DETACH_FILENAME).exists()
+    def uvicorn_handler(signum, frame):
+        pass
+
+    original_handler = signal.signal(signal.SIGTERM, uvicorn_handler)
+    # A runner that does not stop
+    stuck_runner = track_active_job(job.id)
+    app = FastAPI()
+    try:
+        async with lifespan(app):
+            assert not is_detach_requested()
+            assert signal.getsignal(signal.SIGTERM) is not uvicorn_handler
+            app.state.jobs.append(job.id)
+            logging.getLogger("fractal_server.lifespan").propagate = True
+            caplog.set_level(logging.INFO)
+            await db.close()
+            stuck_runner.__enter__()
+        assert is_detach_requested()
+        assert signal.getsignal(signal.SIGTERM) is uvicorn_handler
+    finally:
+        stuck_runner.__exit__(None, None, None)
+        signal.signal(signal.SIGTERM, original_handler)
+        clear_detach_request()
+
+    assert f"Wait for the runners of jobs [{job.id}]" in caplog.text
     assert "some runners did not detach yet" in caplog.text
+    assert not (tmp_path / SHUTDOWN_FILENAME).exists()
     job_after = await db.get(JobV2, job.id)
     assert job_after.status == "submitted"
     assert job_after.log is None
 
 
-async def test_detach_after_shutdown(
-    db,
-    override_settings_factory,
-    MockCurrentUser,
-    task_factory,
-    project_factory,
-    workflow_factory,
-    dataset_factory,
-    job_factory,
-    tmp_path,
-    caplog,
-):
+async def test_detach_after_shutdown(override_settings_factory, caplog):
     """
-    `detach_after_shutdown` waits until runners remove the detach files.
+    `detach_after_shutdown` waits until the runners of the process stop.
     """
     override_settings_factory(FRACTAL_GRACEFUL_SHUTDOWN_TIME=10)
-    async with MockCurrentUser() as user:
-        project = await project_factory(user)
-        workflow = await workflow_factory(project_id=project.id)
-        task = await task_factory(user_id=user.id)
-        await _workflow_insert_task(
-            workflow_id=workflow.id, task_id=task.id, db=db, order=0
-        )
-        dataset = await dataset_factory(project_id=project.id)
-        jobs = []
-        for status, name in [("submitted", "a"), ("done", "b")]:
-            (tmp_path / name).mkdir()
-            jobs.append(
-                await job_factory(
-                    project_id=project.id,
-                    workflow_id=workflow.id,
-                    dataset_id=dataset.id,
-                    status=status,
-                    working_dir=(tmp_path / name).as_posix(),
-                    last_task_index=0,
-                )
-            )
-        # A job whose folder does not exist anymore
-        other_dataset = await dataset_factory(project_id=project.id)
-        jobs.append(
-            await job_factory(
-                project_id=project.id,
-                workflow_id=workflow.id,
-                dataset_id=other_dataset.id,
-                status="submitted",
-                working_dir=(tmp_path / "missing").as_posix(),
-                last_task_index=0,
-            )
-        )
-    detach_file = tmp_path / "a" / DETACH_FILENAME
 
-    async def _runner_acknowledges():
-        while not detach_file.exists():
-            await asyncio.sleep(0.01)
-        detach_file.unlink()
+    def _runner(job_id: int):
+        with track_active_job(job_id):
+            while not is_detach_requested():
+                time.sleep(0.01)
+
+    threads = [
+        threading.Thread(target=_runner, args=(job_id,)) for job_id in (1, 2)
+    ]
+    for thread in threads:
+        thread.start()
+    while get_active_jobs() != {1, 2}:
+        await asyncio.sleep(0.01)
 
     caplog.set_level(logging.INFO)
     logging.getLogger("test-detach").propagate = True
     t_start = time.perf_counter()
-    await asyncio.gather(
-        _runner_acknowledges(),
-        detach_after_shutdown(
-            jobs=[job.id for job in jobs], logger_name="test-detach"
-        ),
-    )
+    try:
+        await detach_after_shutdown(logger_name="test-detach")
+    finally:
+        clear_detach_request()
     assert time.perf_counter() - t_start < 5
-    assert "Detach from 1 submitted job(s)." in caplog.text
+    for thread in threads:
+        thread.join()
     assert "All runners detached." in caplog.text
-    assert not (tmp_path / "b" / DETACH_FILENAME).exists()
+
+
+def test_install_detach_signal_handlers():
+    calls = []
+
+    def previous(signum, frame):
+        calls.append(signum)
+
+    original = signal.signal(signal.SIGTERM, previous)
+    try:
+        replaced = install_detach_signal_handlers()
+        assert replaced[signal.SIGTERM] is previous
+        signal.raise_signal(signal.SIGTERM)
+        assert calls == [signal.SIGTERM]
+        assert is_detach_requested()
+        restore_signal_handlers(replaced)
+        assert signal.getsignal(signal.SIGTERM) is previous
+        # Non-Python handlers are left alone
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        assert signal.SIGTERM not in install_detach_signal_handlers()
+    finally:
+        signal.signal(signal.SIGTERM, original)
+        clear_detach_request()
+
+    # Not from another thread
+    results = []
+    thread = threading.Thread(
+        target=lambda: results.append(install_detach_signal_handlers())
+    )
+    thread.start()
+    thread.join()
+    assert results == [{}]

@@ -53,7 +53,9 @@ The plan is refused (nothing changes) if, among others: the project, workflow or
 
 ## Detach on shutdown
 
-With `FRACTAL_SHUTDOWN_MODE=detach`, a graceful shutdown writes a `detach` file in the folder of each running job. The runner then stops following its SLURM jobs without cancelling them, and the job stays `submitted`, ready for the next start to resume it. With the default (`cancel`), SLURM jobs are cancelled and jobs are marked as failed, as without resume.
+With `FRACTAL_SHUTDOWN_MODE=detach`, a graceful shutdown asks the runners of the process to detach: they stop following their SLURM jobs without cancelling them, and the jobs stay `submitted`, ready for the next start to resume them. A `detach` file in the folder of a job does the same for that job only. With the default (`cancel`), SLURM jobs are cancelled and jobs are marked as failed, as without resume.
+
+The request is made as soon as the worker receives SIGTERM or SIGINT: uvicorn waits for its background tasks, that is the running jobs, before it runs the lifespan teardown, so the teardown alone would come too late (gunicorn kills the worker after `--graceful-timeout`). The teardown then waits at most `FRACTAL_GRACEFUL_SHUTDOWN_TIME` for the runners to stop.
 
 ## Limitations
 

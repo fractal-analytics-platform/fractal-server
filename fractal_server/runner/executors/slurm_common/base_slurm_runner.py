@@ -17,6 +17,7 @@ from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.logger import set_logger
 from fractal_server.runner.config import JobRunnerConfigSLURM
+from fractal_server.runner.detach import is_detach_requested
 from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.exceptions import TaskExecutionError
@@ -113,8 +114,9 @@ class BaseSlurmRunner(BaseRunner):
     whose SLURM job already exists is adopted instead of submitted again, see
     `_adopt`.
 
-    On a detach file (app shutdown with `FRACTAL_SHUTDOWN_MODE=detach`),
-    the runner raises `JobDetached` and leaves its SLURM jobs running, see
+    On a detach request of the process (app shutdown with
+    `FRACTAL_SHUTDOWN_MODE=detach`) or a detach file in the job folder, the
+    runner raises `JobDetached` and leaves its SLURM jobs running, see
     `_raise_if_detached`.
     """
 
@@ -764,15 +766,15 @@ class BaseSlurmRunner(BaseRunner):
 
     def _raise_if_detached(self) -> None:
         """
-        Raise `JobDetached` if the detach file exists, without cancelling
-        SLURM jobs or updating the database.
+        Raise `JobDetached` if this process was asked to detach or the detach
+        file exists, without cancelling SLURM jobs or updating the database.
 
         Raises:
             JobDetached:
         """
-        if self.detach_file.exists():
+        if is_detach_requested() or self.detach_file.exists():
             logger.info(
-                "[_raise_if_detached] Detach file detected, leave SLURM jobs "
+                "[_raise_if_detached] Detach requested, leave SLURM jobs "
                 f"{self.job_ids} running."
             )
             raise JobDetached()
