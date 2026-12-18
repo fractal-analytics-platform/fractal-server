@@ -286,6 +286,7 @@ def test_stop_while_requests_fail(tmp_path, monkeypatch):
     runner.poll_interval_internal = 0.5
     runner.shutdown_file = tmp_path / "shutdown"
     runner.shutdown_file.touch()
+    runner.detach_file = tmp_path / "detach"
 
     # Same steps as the retrieval loop of `submit` and `multisubmit`
     for _ in range(3):

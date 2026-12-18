@@ -25,7 +25,9 @@ from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.logger import get_logger
 from fractal_server.logger import reset_logger_handlers
 from fractal_server.logger import set_logger
+from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
+from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import WORKFLOW_LOG_FILENAME
 from fractal_server.ssh._fabric import FractalSSH
 from fractal_server.types import AttributeFilters
@@ -250,6 +252,7 @@ def submit_workflow(
         logger.debug(f'START workflow "{workflow.name}"')
         job_working_dir = job.working_dir
 
+    detached = False
     try:
         process_workflow = _get_process_workflow(resource.type)
         logger.debug(f"Backend: {process_workflow.__module__}")
@@ -290,6 +293,17 @@ def submit_workflow(
             db_sync.merge(job)
             db_sync.commit()
 
+    except JobDetached:
+        # App shutdown with `FRACTAL_SHUTDOWN_MODE=detach`: leave the job
+        # `submitted` and its folder in place, so that it can be resumed.
+        detached = True
+        logger.info(
+            f'Detached from workflow "{workflow.name}", '
+            "the job stays submitted."
+        )
+        # Acknowledge the detach request, see `detach_after_shutdown`
+        Path(job_working_dir, DETACH_FILENAME).unlink(missing_ok=True)
+
     except JobExecutionError as e:
         logger.debug(f'FAILED workflow "{workflow.name}", JobExecutionError.')
         logger.info(f'Workflow "{workflow.name}" failed (JobExecutionError).')
@@ -324,4 +338,5 @@ def submit_workflow(
 
     finally:
         reset_logger_handlers(logger)
-        _zip_folder_to_file_and_remove(folder=job_working_dir)
+        if not detached:
+            _zip_folder_to_file_and_remove(folder=job_working_dir)

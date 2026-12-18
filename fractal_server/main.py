@@ -23,6 +23,7 @@ from fractal_server.exceptions import HTTPExceptionWithData
 
 from .app.routes.aux._runner import _backend_supports_shutdown
 from .app.shutdown import cleanup_after_shutdown
+from .app.shutdown import detach_after_shutdown
 from .config import get_db_settings
 from .config import get_email_settings
 from .config import get_settings
@@ -137,6 +138,24 @@ async def lifespan(app: FastAPI):
     logger_teardown = set_logger("lifespan.teardown")
     logger_teardown.info("START")
 
+    detach = (
+        _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
+        and settings.FRACTAL_SHUTDOWN_MODE == "detach"
+    )
+    if detach:
+        # Detach before closing SSH connections, that runners may be using
+        try:
+            await detach_after_shutdown(
+                jobs=app.state.jobs,
+                logger_name="fractal_server.lifespan",
+            )
+        except Exception as e:
+            logger_teardown.error(
+                "Something went wrong while detaching from running jobs, "
+                "which stay submitted. "
+                f"Original error: {e}"
+            )
+
     if is_ssh_resource_type(settings.FRACTAL_RUNNER_BACKEND):
         logger_teardown.info(
             "Close FractalSSH connections "
@@ -149,7 +168,12 @@ async def lifespan(app: FastAPI):
         f"Current worker with pid {os.getpid()} is shutting down. "
         f"Current jobs: {app.state.jobs=}"
     )
-    if (
+    if detach:
+        logger_teardown.info(
+            "Leave existing jobs submitted and their SLURM jobs running "
+            "(FRACTAL_SHUTDOWN_MODE: detach)"
+        )
+    elif (
         _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
         and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
     ):

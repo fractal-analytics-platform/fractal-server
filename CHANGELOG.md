@@ -4,7 +4,10 @@
 
 * API:
     * Create a job together with its working directories, in a single database commit.
+* App lifetime:
+    * Add `FRACTAL_SHUTDOWN_MODE`; with `detach`, a graceful shutdown leaves SLURM jobs running and jobs `submitted`, instead of cancelling and failing them.
 * Runner:
+    * Detach SLURM runners from their jobs when a `detach` file appears in the job folder, without cancelling SLURM jobs or marking anything as failed.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
     * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (self mode).
 * SSH:

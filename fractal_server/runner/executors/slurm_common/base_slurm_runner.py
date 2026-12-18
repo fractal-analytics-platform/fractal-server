@@ -17,6 +17,7 @@ from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.logger import set_logger
 from fractal_server.runner.config import JobRunnerConfigSLURM
+from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.exceptions import TaskExecutionError
 from fractal_server.runner.executors.base_runner import BaseRunner
@@ -28,6 +29,7 @@ from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
     SlurmTask,
 )
+from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.runner.task_files import TaskFiles
 from fractal_server.runner.v2.db_tools import bulk_update_status_of_history_unit
@@ -110,9 +112,14 @@ class BaseSlurmRunner(BaseRunner):
     With `adopt_since` set (resume of an interrupted Fractal job), a batch
     whose SLURM job already exists is adopted instead of submitted again, see
     `_adopt`.
+
+    On a detach file (app shutdown with `FRACTAL_SHUTDOWN_MODE=detach`),
+    the runner raises `JobDetached` and leaves its SLURM jobs running, see
+    `_raise_if_detached`.
     """
 
     shutdown_file: Path
+    detach_file: Path
     common_script_lines: list[str]
     user_cache_dir: str
     root_dir_local: Path
@@ -181,6 +188,7 @@ class BaseSlurmRunner(BaseRunner):
             raise RuntimeError(error_msg)
 
         self.shutdown_file = self.root_dir_local / SHUTDOWN_FILENAME
+        self.detach_file = self.root_dir_local / DETACH_FILENAME
         self.jobs = {}
 
     def __enter__(self) -> Self:
@@ -754,6 +762,21 @@ class BaseSlurmRunner(BaseRunner):
     def is_shutdown(self) -> bool:
         return self.shutdown_file.exists()
 
+    def _raise_if_detached(self) -> None:
+        """
+        Raise `JobDetached` if the detach file exists, without cancelling
+        SLURM jobs or updating the database.
+
+        Raises:
+            JobDetached:
+        """
+        if self.detach_file.exists():
+            logger.info(
+                "[_raise_if_detached] Detach file detected, leave SLURM jobs "
+                f"{self.job_ids} running."
+            )
+            raise JobDetached()
+
     @property
     def job_ids(self) -> list[str]:
         """
@@ -787,6 +810,7 @@ class BaseSlurmRunner(BaseRunner):
         )
 
         while time.perf_counter() < max_time:
+            self._raise_if_detached()
             if self.is_shutdown():
                 logger.info("[wait_and_check_shutdown] Shutdown file detected")
                 scancelled_job_ids = self.scancel_jobs()
@@ -844,6 +868,7 @@ class BaseSlurmRunner(BaseRunner):
             workdir_local = task_files.wftask_subfolder_local
             workdir_remote = task_files.wftask_subfolder_remote
 
+            self._raise_if_detached()
             if self.is_shutdown():
                 with next(get_sync_db()) as db:
                     update_history_unit_no_commit(
@@ -1029,6 +1054,7 @@ class BaseSlurmRunner(BaseRunner):
 
         logger.debug(f"[multisubmit] START, {len(list_parameters)=}")
         try:
+            self._raise_if_detached()
             if self.is_shutdown():
                 if task_type == TaskType.PARALLEL:
                     with next(get_sync_db()) as db:

@@ -74,3 +74,15 @@ class JobExecutionError(RuntimeError):
 
 class SlurmConfigError(ValueError):
     pass
+
+
+class JobDetached(BaseException):
+    """
+    The runner detached from a Fractal job, because of an app shutdown with
+    `FRACTAL_SHUTDOWN_MODE=detach`: its SLURM jobs keep running, and the
+    Fractal job stays `submitted`.
+
+    This is a `BaseException` (like `SystemExit`), so that the error handling
+    of the runner (`except Exception`), which marks history units and jobs as
+    failed and cancels SLURM jobs, does not catch it.
+    """

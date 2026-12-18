@@ -1,5 +1,7 @@
+import asyncio
 import logging
 import os
+import time
 
 from fastapi import FastAPI
 from sqlalchemy import select
@@ -13,8 +15,10 @@ from fractal_server.app.routes.api.v2._aux_functions import (
 from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.app.security import _create_first_group
 from fractal_server.app.security import _create_first_user
+from fractal_server.app.shutdown import detach_after_shutdown
 from fractal_server.main import _check_submitted_jobs
 from fractal_server.main import lifespan
+from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.ssh._fabric import FractalSSHList
 
@@ -233,3 +237,126 @@ async def test_check_submitted_jobs_no_db(caplog):
     assert "Unexpected error" in caplog.text
     assert "psycopg.errors.UndefinedTable" in caplog.text
     print(caplog.text)
+
+
+async def test_lifespan_shutdown_detach(
+    db,
+    override_settings_factory,
+    MockCurrentUser,
+    task_factory,
+    project_factory,
+    workflow_factory,
+    dataset_factory,
+    job_factory,
+    tmp_path,
+    caplog,
+):
+    """
+    With `FRACTAL_SHUTDOWN_MODE=detach`, a shutdown writes a detach file
+    (and no shutdown file) for each submitted job, and leaves jobs submitted
+    even if no runner acknowledges.
+    """
+    override_settings_factory(
+        FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SUDO,
+        FRACTAL_SHUTDOWN_MODE="detach",
+    )
+    async with MockCurrentUser() as user:
+        project = await project_factory(user)
+        workflow = await workflow_factory(project_id=project.id)
+        task = await task_factory(user_id=user.id)
+        await _workflow_insert_task(
+            workflow_id=workflow.id, task_id=task.id, db=db, order=0
+        )
+        dataset = await dataset_factory(project_id=project.id)
+        job = await job_factory(
+            project_id=project.id,
+            workflow_id=workflow.id,
+            dataset_id=dataset.id,
+            status="submitted",
+            working_dir=tmp_path.as_posix(),
+            last_task_index=0,
+        )
+    app = FastAPI()
+    async with lifespan(app):
+        app.state.jobs.append(job.id)
+        logging.getLogger("fractal_server.lifespan").propagate = True
+        caplog.set_level(logging.INFO)
+        await db.close()
+
+    assert not (tmp_path / SHUTDOWN_FILENAME).exists()
+    assert (tmp_path / DETACH_FILENAME).exists()
+    assert "some runners did not detach yet" in caplog.text
+    job_after = await db.get(JobV2, job.id)
+    assert job_after.status == "submitted"
+    assert job_after.log is None
+
+
+async def test_detach_after_shutdown(
+    db,
+    override_settings_factory,
+    MockCurrentUser,
+    task_factory,
+    project_factory,
+    workflow_factory,
+    dataset_factory,
+    job_factory,
+    tmp_path,
+    caplog,
+):
+    """
+    `detach_after_shutdown` waits until runners remove the detach files.
+    """
+    override_settings_factory(FRACTAL_GRACEFUL_SHUTDOWN_TIME=10)
+    async with MockCurrentUser() as user:
+        project = await project_factory(user)
+        workflow = await workflow_factory(project_id=project.id)
+        task = await task_factory(user_id=user.id)
+        await _workflow_insert_task(
+            workflow_id=workflow.id, task_id=task.id, db=db, order=0
+        )
+        dataset = await dataset_factory(project_id=project.id)
+        jobs = []
+        for status, name in [("submitted", "a"), ("done", "b")]:
+            (tmp_path / name).mkdir()
+            jobs.append(
+                await job_factory(
+                    project_id=project.id,
+                    workflow_id=workflow.id,
+                    dataset_id=dataset.id,
+                    status=status,
+                    working_dir=(tmp_path / name).as_posix(),
+                    last_task_index=0,
+                )
+            )
+        # A job whose folder does not exist anymore
+        other_dataset = await dataset_factory(project_id=project.id)
+        jobs.append(
+            await job_factory(
+                project_id=project.id,
+                workflow_id=workflow.id,
+                dataset_id=other_dataset.id,
+                status="submitted",
+                working_dir=(tmp_path / "missing").as_posix(),
+                last_task_index=0,
+            )
+        )
+    detach_file = tmp_path / "a" / DETACH_FILENAME
+
+    async def _runner_acknowledges():
+        while not detach_file.exists():
+            await asyncio.sleep(0.01)
+        detach_file.unlink()
+
+    caplog.set_level(logging.INFO)
+    logging.getLogger("test-detach").propagate = True
+    t_start = time.perf_counter()
+    await asyncio.gather(
+        _runner_acknowledges(),
+        detach_after_shutdown(
+            jobs=[job.id for job in jobs], logger_name="test-detach"
+        ),
+    )
+    assert time.perf_counter() - t_start < 5
+    assert "Detach from 1 submitted job(s)." in caplog.text
+    assert "All runners detached." in caplog.text
+    assert not (tmp_path / "b" / DETACH_FILENAME).exists()

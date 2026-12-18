@@ -166,3 +166,76 @@ async def test_submit_workflow_failure(
     debug(job)
     assert job.status == "failed"
     assert "FileExistsError" in job.log
+
+
+async def test_submit_workflow_detached(
+    tmp_path,
+    project_factory,
+    workflow_factory,
+    task_factory,
+    dataset_factory,
+    job_factory,
+    MockCurrentUser,
+    db,
+    local_resource_profile_objects,
+    monkeypatch,
+):
+    """
+    WHEN the runner raises `JobDetached` (app shutdown in detach mode)
+    THEN the job stays submitted, its folder is not zipped, and the detach
+        file is removed
+    """
+    import fractal_server.runner.v2.submit_workflow
+    from fractal_server.runner.exceptions import JobDetached
+    from fractal_server.runner.filenames import DETACH_FILENAME
+
+    res, prof = local_resource_profile_objects[:]
+    working_dir = tmp_path / "job_dir"
+
+    def _process_workflow(**kwargs):
+        (working_dir / DETACH_FILENAME).touch()
+        raise JobDetached()
+
+    monkeypatch.setattr(
+        fractal_server.runner.v2.submit_workflow,
+        "_get_process_workflow",
+        lambda resource_type: _process_workflow,
+    )
+
+    async with MockCurrentUser() as user:
+        task = await task_factory(user_id=user.id)
+        project = await project_factory(user=user)
+        workflow = await workflow_factory(project_id=project.id)
+        await _workflow_insert_task(
+            workflow_id=workflow.id, task_id=task.id, db=db, order=0
+        )
+        dataset = await dataset_factory(project_id=project.id)
+        job = await job_factory(
+            project_id=project.id,
+            dataset_id=dataset.id,
+            workflow_id=workflow.id,
+            working_dir=working_dir.as_posix(),
+            working_dir_user=working_dir.as_posix(),
+            status=JobStatusType.SUBMITTED,
+        )
+        db.expunge_all()
+
+        submit_workflow(
+            workflow_id=workflow.id,
+            dataset_id=dataset.id,
+            job_id=job.id,
+            user_id=user.id,
+            resource=res,
+            profile=prof,
+            user_cache_dir=tmp_path / "cache",
+        )
+
+    job = await db.get(JobV2, job.id)
+    assert job.status == JobStatusType.SUBMITTED
+    assert job.end_timestamp is None
+    assert working_dir.is_dir()
+    assert not (working_dir / DETACH_FILENAME).exists()
+    assert not tmp_path.joinpath("job_dir.zip").exists()
+    assert (
+        "the job stays submitted" in (working_dir / "workflow.log").read_text()
+    )
