@@ -11,9 +11,11 @@ logger = logging.getLogger("uvicorn.error")
 
 # Server start time for the resume of orphaned jobs. Gunicorn imports this
 # module in the master (via `--logger-class`), so all workers inherit the same
-# value; without gunicorn, it is set on first import.
+# value; without gunicorn, it is set on first import. It is not taken from
+# the environment, which may come from an earlier start (e.g. the re-exec of
+# the gunicorn master on SIGUSR2).
 BOOT_TIMESTAMP_ENV_VAR = "FRACTAL_SERVER_BOOT_TIMESTAMP"
-os.environ.setdefault(BOOT_TIMESTAMP_ENV_VAR, get_timestamp().isoformat())
+os.environ[BOOT_TIMESTAMP_ENV_VAR] = get_timestamp().isoformat()
 
 
 class FractalGunicornLogger(GunicornLogger):
