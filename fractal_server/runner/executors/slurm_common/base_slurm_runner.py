@@ -484,10 +484,17 @@ class BaseSlurmRunner(BaseRunner):
         return submit_command
 
     def _send_many_job_inputs(
-        self, *, workdir_local: Path, workdir_remote: Path
+        self,
+        *,
+        workdir_local: Path,
+        workdir_remote: Path,
+        slurm_jobs: list[SlurmJob] | None = None,
     ) -> None:
         """
         Placeholder method.
+
+        `slurm_jobs` are the SLURM jobs about to be submitted (adopted jobs
+        are not included).
 
         This method is intentionally left unimplemented in the base class.
         Subclasses must override it to provide the logic for transferring
@@ -533,10 +540,6 @@ class BaseSlurmRunner(BaseRunner):
         """
         List the SLURM jobs of this Fractal job (stdout path under
         `self.root_dir_remote`) started after `since`, finished or not.
-
-        NOTE: `SlurmSSHRunner._send_many_job_inputs` uploads the whole task
-        folder, change it before implementing this
-        method for `slurm_ssh`.
 
         Args:
             since: Unix timestamp.
@@ -926,11 +929,12 @@ class BaseSlurmRunner(BaseRunner):
                 slurm_job=slurm_job,
                 slurm_config=config,
             )
-            self._send_many_job_inputs(
-                workdir_local=workdir_local,
-                workdir_remote=workdir_remote,
-            )
             if not self._adopt(slurm_job):
+                self._send_many_job_inputs(
+                    workdir_local=workdir_local,
+                    workdir_remote=workdir_remote,
+                    slurm_jobs=[slurm_job],
+                )
                 self._submit_single_sbatch(
                     submit_command=submit_command,
                     slurm_job=slurm_job,
@@ -1150,18 +1154,27 @@ class BaseSlurmRunner(BaseRunner):
                         slurm_config=config,
                     )
                 )
-            self._send_many_job_inputs(
-                workdir_local=workdir_local,
-                workdir_remote=workdir_remote,
-            )
-            for slurm_job, submit_command in zip(
-                jobs_to_submit, submit_commands
-            ):
-                if not self._adopt(slurm_job):
-                    self._submit_single_sbatch(
-                        submit_command=submit_command,
-                        slurm_job=slurm_job,
-                    )
+            # Adopted jobs need no inputs, and must not get them again
+            jobs_and_commands = [
+                (slurm_job, submit_command)
+                for slurm_job, submit_command in zip(
+                    jobs_to_submit, submit_commands
+                )
+                if not self._adopt(slurm_job)
+            ]
+            if jobs_and_commands:
+                self._send_many_job_inputs(
+                    workdir_local=workdir_local,
+                    workdir_remote=workdir_remote,
+                    slurm_jobs=[
+                        slurm_job for slurm_job, _ in jobs_and_commands
+                    ],
+                )
+            for slurm_job, submit_command in jobs_and_commands:
+                self._submit_single_sbatch(
+                    submit_command=submit_command,
+                    slurm_job=slurm_job,
+                )
             logger.info(f"[multisubmit] END submission phase, {self.job_ids=}")
 
         except Exception as e:

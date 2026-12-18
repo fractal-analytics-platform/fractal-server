@@ -250,7 +250,11 @@ class SlurmRestRunner(SlurmSSHRunner):
 
     @override
     def _send_many_job_inputs(
-        self, *, workdir_local: Path, workdir_remote: Path
+        self,
+        *,
+        workdir_local: Path,
+        workdir_remote: Path,
+        slurm_jobs: list[SlurmJob] | None = None,
     ) -> None:
         # Input files are embedded in the submission script instead.
         logger.debug("[_send_many_job_inputs] Skip (REST runner).")

@@ -64,7 +64,7 @@ def test_last_resumed_task_index():
     [
         (ResourceType.LOCAL, LocalRunner, False),
         (ResourceType.SLURM_SUDO, SlurmSudoRunner, True),
-        (ResourceType.SLURM_SSH, SlurmSSHRunner, False),
+        (ResourceType.SLURM_SSH, SlurmSSHRunner, True),
         (ResourceType.SLURM_REST, SlurmRestRunner, True),
     ],
 )

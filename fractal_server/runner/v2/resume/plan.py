@@ -2,9 +2,8 @@
 Read-only planning of the resume of orphaned jobs.
 
 A job is an orphan if it is `submitted`, runs with a runner that supports
-resume (`BaseRunner.supports_resume`, today `SlurmSudoRunner` and
-`SlurmRestRunner`) and started before the cutoff (by default, the start of
-this server).
+resume (`BaseRunner.supports_resume`, the SLURM runners) and started
+before the cutoff (by default, the start of this server).
 The database tells where the job stopped; SLURM (via the stdout path stored
 for each job) tells which SLURM jobs of the interrupted task can be adopted.
 """

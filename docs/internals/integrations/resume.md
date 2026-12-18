@@ -2,7 +2,7 @@
 
 If `fractal-server` stops while jobs are running (a hard crash such as `kill -9` or the OOM killer, or a graceful shutdown with `FRACTAL_SHUTDOWN_MODE=detach`), its jobs stay `submitted`. The resume feature detects these _orphaned_ jobs and either closes them (`done`/`failed`) or restarts the workflow from the interrupted task, adopting the SLURM jobs that are still running or already finished.
 
-Resume is only available for runners that support it (`BaseRunner.supports_resume`): today the `slurm_sudo` runner (SLURM jobs listed with `sacct` and `squeue`, run as the SLURM user) and the [SLURM REST runner](./slurm_rest.md) (`/slurmdb/jobs` and `/jobs`). Jobs of other runners are never touched.
+Resume is only available for runners that support it (`BaseRunner.supports_resume`): the `slurm_sudo` runner (SLURM jobs listed with `sacct` and `squeue`, run as the SLURM user), the `slurm_ssh` runner (the same commands, over SSH) and the [SLURM REST runner](./slurm_rest.md) (`/slurmdb/jobs` and `/jobs`). Jobs of the `local` runner are never touched.
 
 ## Endpoints (superuser only)
 
@@ -49,7 +49,7 @@ The plan is refused (nothing changes) if, among others: the project, workflow or
 ## Apply and adoption
 
 - `POST` locks the job row (`FOR UPDATE SKIP LOCKED`), writes a marker `RESUME boot=<server start> k=<k> <case> -> <action>` in `job.log` and commits once. The marker blocks a second resume of the job by the same server start (also from another worker) and lets an interrupted resume be recognised. Mark-only cases then zip the job folder, as at a normal job end.
-- The relaunched job starts at task k with the replayed type filters, in the existing job folder (a leftover `detach` file is removed). For each SLURM job of task k, the runner adopts the existing SLURM job of the same batch (same stdout path) if it was submitted with the same script: if pending or running it keeps polling, if finished it fetches the outputs. Missing SLURM jobs are submitted; if the script of an existing one differs or is missing, the task fails.
+- The relaunched job starts at task k with the replayed type filters, in the existing job folder (a leftover `detach` file is removed). For each SLURM job of task k, the runner adopts the existing SLURM job of the same batch (same stdout path) if it was submitted with the same script: if pending or running it keeps polling, if finished it fetches the outputs. Missing SLURM jobs are submitted (for `slurm_ssh`, only their input files are sent, not to overwrite the remote files of adopted jobs); if the script of an existing one differs or is missing, the task fails.
 
 ## Detach on shutdown
 
@@ -63,8 +63,7 @@ The request is made as soon as the worker receives SIGTERM or SIGINT: uvicorn wa
 - If a single gunicorn worker dies while the server keeps running, its jobs started after the server start, so they are not listed as orphans. They can be resumed with `POST ...?force=true`, but only once no live worker runs them.
 - The shared start time relies on `--logger-class fractal_server.gunicorn_fractal.FractalGunicornLogger`; without it, each worker uses its own start time.
 - There is no limit on the number of resumes of the same job.
-- `slurm_ssh` resources are not resumed yet.
 
 ## Testing
 
-In `tests/v2/test_08_backends/`, no cluster needed: `test_resume_plan.py`, `test_resume_startup_unit.py`, `test_slurm_adopt.py`, `test_slurm_detach.py`, `test_slurm_sudo_self_mode.py`.
+In `tests/v2/test_08_backends/`, no cluster needed: `test_resume_plan.py`, `test_resume_startup_unit.py`, `test_slurm_adopt.py`, `test_slurm_detach.py`, `test_slurm_sudo_self_mode.py`, `test_slurm_ssh_adopt.py`.
