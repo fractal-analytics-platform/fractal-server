@@ -378,3 +378,40 @@ def test_install_detach_signal_handlers():
     thread.start()
     thread.join()
     assert results == [{}]
+
+
+async def test_lifespan_detach_keeps_ssh_open(
+    override_settings_factory, caplog
+):
+    """
+    With `FRACTAL_SHUTDOWN_MODE=detach`, SSH connections stay open while
+    runners have not detached yet, since closing them would fail the jobs.
+    """
+    override_settings_factory(
+        FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SSH,
+        FRACTAL_SHUTDOWN_MODE="detach",
+    )
+
+    class FakeSSHList:
+        size = 1
+        closed = False
+
+        def close_all(self):
+            self.closed = True
+
+    caplog.set_level(logging.INFO)
+    for runner_active in (True, False):
+        stuck_runner = track_active_job(1)
+        app = FastAPI()
+        try:
+            async with lifespan(app):
+                app.state.fractal_ssh_list = FakeSSHList()
+                logging.getLogger("lifespan.teardown").propagate = True
+                if runner_active:
+                    stuck_runner.__enter__()
+        finally:
+            if runner_active:
+                stuck_runner.__exit__(None, None, None)
+            clear_detach_request()
+        assert app.state.fractal_ssh_list.closed is not runner_active
+    assert "Keep FractalSSH connections open" in caplog.text

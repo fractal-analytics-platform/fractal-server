@@ -34,6 +34,7 @@ from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
 from .runner.detach import clear_detach_request
+from .runner.detach import get_active_jobs
 from .runner.detach import install_detach_signal_handlers
 from .runner.detach import restore_signal_handlers
 from .syringe import Inject
@@ -171,12 +172,19 @@ async def lifespan(app: FastAPI):
             )
 
     if is_ssh_resource_type(settings.FRACTAL_RUNNER_BACKEND):
-        logger_teardown.info(
-            "Close FractalSSH connections "
-            f"(current size: {app.state.fractal_ssh_list.size})."
-        )
-
-        app.state.fractal_ssh_list.close_all()
+        active_jobs = get_active_jobs()
+        if detach and active_jobs:
+            # Closing them would make the runners fail the jobs
+            logger_teardown.info(
+                "Keep FractalSSH connections open, for the runners of jobs "
+                f"{sorted(active_jobs)} which did not detach yet."
+            )
+        else:
+            logger_teardown.info(
+                "Close FractalSSH connections "
+                f"(current size: {app.state.fractal_ssh_list.size})."
+            )
+            app.state.fractal_ssh_list.close_all()
 
     logger_teardown.info(
         f"Current worker with pid {os.getpid()} is shutting down. "

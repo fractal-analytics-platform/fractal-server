@@ -1000,6 +1000,8 @@ class BaseSlurmRunner(BaseRunner):
             return result, exception
 
         except Exception as e:
+            # E.g. SSH closed at shutdown: not a failure, if detaching
+            self._raise_if_detached()
             logger.error(
                 f"[submit] Unexpected exception. Original error: {str(e)}"
             )
@@ -1178,6 +1180,8 @@ class BaseSlurmRunner(BaseRunner):
             logger.info(f"[multisubmit] END submission phase, {self.job_ids=}")
 
         except Exception as e:
+            # E.g. SSH closed at shutdown: not a failure, if detaching
+            self._raise_if_detached()
             logger.error(
                 "[multisubmit] Unexpected exception during submission."
                 f" Original error {str(e)}"
@@ -1221,6 +1225,7 @@ class BaseSlurmRunner(BaseRunner):
             try:
                 self._fetch_artifacts(finished_jobs)
             except Exception as e:
+                self._raise_if_detached()
                 logger.error(
                     "[multisubmit] Unexpected exception in "
                     "`_fetch_artifacts`. "
@@ -1251,6 +1256,7 @@ class BaseSlurmRunner(BaseRunner):
                                     was_job_scancelled=was_job_scancelled,
                                 )
                             except Exception as e:
+                                self._raise_if_detached()
                                 logger.error(
                                     "[multisubmit] Unexpected exception in "
                                     "`_postprocess_single_task`. "

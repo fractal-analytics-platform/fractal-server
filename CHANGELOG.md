@@ -7,7 +7,7 @@
     * Add superuser endpoints `/admin/v2/resume/` to plan and apply the resume of orphaned jobs.
 * App lifetime:
     * Add `FRACTAL_SHUTDOWN_MODE`; with `detach`, a graceful shutdown leaves SLURM jobs running and jobs `submitted`, instead of cancelling and failing them.
-    * With `FRACTAL_SHUTDOWN_MODE=detach`, detach on SIGTERM/SIGINT, since uvicorn waits for running jobs before the lifespan teardown.
+    * With `FRACTAL_SHUTDOWN_MODE=detach`, detach on SIGTERM/SIGINT, since uvicorn waits for running jobs before the lifespan teardown; keep SSH connections open while runners have not detached yet.
     * Add optional resume of orphaned jobs at server start (`FRACTAL_RESUME_ON_STARTUP`), run by one gunicorn worker (lock file), with the start time of the gunicorn master as cutoff (`FRACTAL_SERVER_BOOT_TIMESTAMP`).
 * Runner:
     * Detach SLURM runners from their jobs when a `detach` file appears in the job folder, without cancelling SLURM jobs or marking anything as failed.

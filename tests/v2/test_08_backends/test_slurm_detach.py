@@ -236,3 +236,98 @@ async def test_submit_detach_request(
     assert runner.scancelled == []
     assert not runner.detach_file.exists()
     assert await _unit_statuses(db, [history_unit_id]) == ["submitted"]
+
+
+class BrokenWhileDetachingRunner(RunningSlurmRunner):
+    """
+    At the first poll the app shuts down (detach request), and SLURM jobs
+    look finished, but fetching their outputs fails (e.g. SSH connections
+    closed by the shutdown).
+    """
+
+    def run_squeue(self, *, job_ids: list[str]) -> str:
+        request_detach()
+        return ""
+
+    def _fetch_artifacts(self, finished_slurm_jobs) -> None:
+        raise RuntimeError("SSH connection closed")
+
+
+async def test_error_while_detaching_submit(
+    tmp_path: Path,
+    db,
+    history_run_mock,
+    history_mock_for_submit,
+    valid_user_id,
+):
+    """
+    An error after a detach request is a detach, not a failure.
+    """
+    _, unit_id, wftask_id = history_mock_for_submit
+    runner_kwargs = await _runner_kwargs(db, tmp_path, history_run_mock.job_id)
+    try:
+        with BrokenWhileDetachingRunner(
+            trigger_filename="", **runner_kwargs
+        ) as runner:
+            with pytest.raises(JobDetached):
+                runner.submit(
+                    base_command="true",
+                    workflow_task_order=0,
+                    workflow_task_id=wftask_id,
+                    task_name="fake-task-name",
+                    parameters=dict(zarr_urls=ZARR_URLS),
+                    history_unit_id=unit_id,
+                    task_files=get_dummy_task_files(
+                        tmp_path, component="0", is_slurm=True
+                    ),
+                    config=get_default_slurm_config(),
+                    task_type="non_parallel",
+                    user_id=valid_user_id,
+                )
+    finally:
+        clear_detach_request()
+    assert runner.scancelled == []
+    assert await _unit_statuses(db, [unit_id]) == ["submitted"]
+
+
+async def test_error_while_detaching_multisubmit(
+    tmp_path: Path,
+    db,
+    history_run_mock,
+    history_mock_for_multisubmit,
+    valid_user_id,
+):
+    """
+    An error after a detach request is a detach, not a failure.
+    """
+    _, unit_ids, wftask_id = history_mock_for_multisubmit
+    runner_kwargs = await _runner_kwargs(db, tmp_path, history_run_mock.job_id)
+    try:
+        with BrokenWhileDetachingRunner(
+            trigger_filename="", **runner_kwargs
+        ) as runner:
+            with pytest.raises(JobDetached):
+                runner.multisubmit(
+                    base_command="true",
+                    workflow_task_order=0,
+                    workflow_task_id=wftask_id,
+                    task_name="fake-task-name",
+                    list_parameters=ZARR_URLS_AND_PARAMETER,
+                    history_unit_ids=unit_ids,
+                    list_task_files=[
+                        get_dummy_task_files(
+                            tmp_path,
+                            component=str(ind),
+                            prefix=f"par-{ind:06d}",
+                            is_slurm=True,
+                        )
+                        for ind in range(len(ZARR_URLS))
+                    ],
+                    task_type="parallel",
+                    config=get_default_slurm_config(),
+                    user_id=valid_user_id,
+                )
+    finally:
+        clear_detach_request()
+    assert runner.scancelled == []
+    assert await _unit_statuses(db, unit_ids) == ["submitted"] * len(unit_ids)
