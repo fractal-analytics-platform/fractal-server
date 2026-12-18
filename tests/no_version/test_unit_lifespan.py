@@ -354,6 +354,7 @@ def test_install_detach_signal_handlers():
     def previous(signum, frame):
         calls.append(signum)
 
+    original_sigint = signal.getsignal(signal.SIGINT)
     original = signal.signal(signal.SIGTERM, previous)
     try:
         replaced = install_detach_signal_handlers()
@@ -365,10 +366,14 @@ def test_install_detach_signal_handlers():
         assert signal.getsignal(signal.SIGTERM) is previous
         # Non-Python handlers are left alone
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        assert signal.SIGTERM not in install_detach_signal_handlers()
+        replaced = install_detach_signal_handlers()
+        assert signal.SIGTERM not in replaced
+        restore_signal_handlers(replaced)
     finally:
         signal.signal(signal.SIGTERM, original)
         clear_detach_request()
+    # SIGINT (whose default handler is a Python function) is restored too
+    assert signal.getsignal(signal.SIGINT) is original_sigint
 
     # Not from another thread
     results = []
