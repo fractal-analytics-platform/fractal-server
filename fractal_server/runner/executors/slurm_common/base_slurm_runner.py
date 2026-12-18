@@ -1,5 +1,7 @@
 import json
+import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -85,6 +87,20 @@ class RemoteInputData(BaseModel):
     log_file_remote: str
 
     user_cache_dir: str
+
+
+def write_text_atomically(path: str, text: str) -> None:
+    """
+    Write a file so that readers see either its old or its new content
+    (same permissions as `open(path, "w")`).
+    """
+    tmp_path = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
+    try:
+        with open(tmp_path, "w") as f:
+            f.write(text)
+        os.replace(tmp_path, path)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
 
 
 def create_accounting_record_slurm(
@@ -377,11 +393,16 @@ class BaseSlurmRunner(BaseRunner):
                 user_cache_dir=self.user_cache_dir,
             )
 
-            with open(task.input_file_local, "w") as f:
-                json.dump(input_data.model_dump(), f, indent=2)
-
-            with open(task.task_files.args_file_local, "w") as f:
-                json.dump(task.parameters, f, indent=2)
+            # Atomic, since the SLURM job of an adopted batch may read them
+            # (`slurm_sudo`) while they are written again
+            write_text_atomically(
+                task.input_file_local,
+                json.dumps(input_data.model_dump(), indent=2),
+            )
+            write_text_atomically(
+                task.task_files.args_file_local,
+                json.dumps(task.parameters, indent=2),
+            )
 
             logger.debug(
                 f"[_prepare_single_slurm_job] Written {task.input_file_local=}"
@@ -1156,7 +1177,8 @@ class BaseSlurmRunner(BaseRunner):
                         slurm_config=config,
                     )
                 )
-            # Adopted jobs need no inputs, and must not get them again
+            # Adopted jobs need no inputs to be sent (with `slurm_ssh`, it
+            # would overwrite their remote files)
             jobs_and_commands = [
                 (slurm_job, submit_command)
                 for slurm_job, submit_command in zip(

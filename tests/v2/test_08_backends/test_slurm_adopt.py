@@ -334,3 +334,22 @@ async def test_multisubmit_adopt(
     expected_record = [200, 201] if record_written else [100, 101, 200, 201]
     records = await _accounting_records(db, job_id)
     assert records[-1] == expected_record
+
+
+def test_write_text_atomically(tmp_path: Path):
+    from fractal_server.runner.executors.slurm_common.base_slurm_runner import (  # noqa: E501
+        write_text_atomically,
+    )
+
+    path = tmp_path / "input.json"
+    write_text_atomically(path.as_posix(), "old")
+    assert path.read_text() == "old"
+    mode = path.stat().st_mode
+    # A reader of the old file (e.g. the SLURM job of an adopted batch)
+    # still reads all of it
+    with path.open() as reader:
+        write_text_atomically(path.as_posix(), "new")
+        assert reader.read() == "old"
+    assert path.read_text() == "new"
+    assert path.stat().st_mode == mode
+    assert [p.name for p in tmp_path.iterdir()] == ["input.json"]

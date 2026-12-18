@@ -14,6 +14,7 @@
     * Add resume of orphaned jobs (cases C0 to C6) for runners that support it (`slurm_sudo`, `slurm_ssh` and `slurm_rest`), adopting the existing SLURM jobs of the interrupted task.
     * List existing SLURM jobs of the `slurm_sudo` runner with `sacct` and `squeue`, for adoption; the `sacct` start time is relative to now, so that it does not depend on time zones.
     * Hold a PostgreSQL advisory lock of each job while it runs, so that a resume never starts a second run of a job, also across workers and hosts; refuse stale resume plans.
+    * Write the input and arguments files of SLURM jobs atomically, since the SLURM job of an adopted batch may read them while a resume writes them again.
     * List existing SLURM jobs of the `slurm_ssh` runner with `sacct` and `squeue` over SSH; when adopting, only send the input files of the SLURM jobs to submit.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
     * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (same UID, self mode), with a clean environment (no `SLURM_*` variables or secrets for `sbatch` to export) and umask `0022`.
