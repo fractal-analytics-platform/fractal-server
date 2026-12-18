@@ -10,11 +10,11 @@
     * With `FRACTAL_SHUTDOWN_MODE=detach`, detach on SIGTERM/SIGINT, since uvicorn waits for running jobs before the lifespan teardown; keep SSH connections open while runners have not detached yet.
     * Add optional resume of orphaned jobs at server start (`FRACTAL_RESUME_ON_STARTUP`), run by one gunicorn worker (lock file), with the start time of the gunicorn master as cutoff (`FRACTAL_SERVER_BOOT_TIMESTAMP`).
 * Runner:
-    * Detach SLURM runners from their jobs when a `detach` file appears in the job folder, without cancelling SLURM jobs or marking anything as failed.
-    * Add resume of orphaned jobs (cases C0 to C6) for runners that support it (`slurm_sudo` and `slurm_rest`), adopting the existing SLURM jobs of the interrupted task.
+    * Detach SLURM runners from their jobs, without cancelling SLURM jobs or marking anything as failed, when the server process is asked to detach (`FRACTAL_SHUTDOWN_MODE=detach`), or when a `detach` file appears in the folder of a job (that job only).
+    * Add resume of orphaned jobs (cases C0 to C6) for runners that support it (`slurm_sudo`, `slurm_ssh` and `slurm_rest`), adopting the existing SLURM jobs of the interrupted task.
     * List existing SLURM jobs of the `slurm_sudo` runner with `sacct` and `squeue`, for adoption; the `sacct` start time is relative to now, so that it does not depend on time zones.
     * Hold a PostgreSQL advisory lock of each job while it runs, so that a resume never starts a second run of a job, also across workers and hosts; refuse stale resume plans.
-    * Support resume for the `slurm_ssh` runner (`sacct` and `squeue` over SSH); when adopting, only send the input files of the SLURM jobs to submit.
+    * List existing SLURM jobs of the `slurm_ssh` runner with `sacct` and `squeue` over SSH; when adopting, only send the input files of the SLURM jobs to submit.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
     * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (same UID, self mode), with a clean environment (no `SLURM_*` variables or secrets for `sbatch` to export) and umask `0022`.
 * SSH:
