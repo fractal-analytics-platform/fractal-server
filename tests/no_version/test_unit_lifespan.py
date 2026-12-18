@@ -184,6 +184,31 @@ async def test_lifespan_slurm_ssh(override_settings_factory, db):
         assert app.state.fractal_ssh_list.size == 0
 
 
+async def test_lifespan_resume_jobs_on_startup(
+    override_settings_factory, monkeypatch, db
+):
+    override_settings_factory(
+        FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_REST,
+        FRACTAL_RESUME_JOBS_ON_STARTUP="true",
+    )
+    calls = []
+    monkeypatch.setattr(
+        "fractal_server.app.resume.resume_jobs_on_startup", calls.append
+    )
+
+    async def cleanup_after_shutdown(**kwargs):
+        calls.append("cleanup")
+
+    monkeypatch.setattr(
+        "fractal_server.main.cleanup_after_shutdown", cleanup_after_shutdown
+    )
+    app = FastAPI()
+    async with lifespan(app):
+        pass
+    # Resume at startup, and no job stopped at shutdown
+    assert calls == [app]
+
+
 async def test_check_submitted_jobs(
     db,
     project_factory,

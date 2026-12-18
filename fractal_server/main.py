@@ -128,6 +128,11 @@ async def lifespan(app: FastAPI):
 
     await _check_submitted_jobs(logger_name=logger_name)
 
+    if settings.FRACTAL_RESUME_JOBS_ON_STARTUP == "true":
+        from fractal_server.app.resume import resume_jobs_on_startup
+
+        resume_jobs_on_startup(app)
+
     config_uvicorn_loggers()
     logger_startup.info("END")
     reset_logger_handlers(logger_startup)
@@ -152,6 +157,8 @@ async def lifespan(app: FastAPI):
     if (
         _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
         and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
+        # Interrupted jobs are resumed at the next startup instead
+        and settings.FRACTAL_RESUME_JOBS_ON_STARTUP == "false"
     ):
         try:
             await cleanup_after_shutdown(
@@ -169,7 +176,9 @@ async def lifespan(app: FastAPI):
             "Skipping shutdown of existing jobs "
             f"(runner: {settings.FRACTAL_RUNNER_BACKEND}, "
             "FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN: "
-            f"{settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN})"
+            f"{settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN}, "
+            "FRACTAL_RESUME_JOBS_ON_STARTUP: "
+            f"{settings.FRACTAL_RESUME_JOBS_ON_STARTUP})"
         )
 
     logger_teardown.info(

@@ -14,6 +14,7 @@ This module provides general purpose utilities that are not specific to any
 subsystem.
 """
 
+import os
 import shlex
 import subprocess  # nosec
 from datetime import datetime
@@ -22,12 +23,25 @@ from datetime import timezone
 from .logger import get_logger
 from .string_tools import validate_cmd
 
+SERVER_START_ENV_VAR = "FRACTAL_SERVER_START"
+
 
 def get_timestamp() -> datetime:
     """
     Get timezone aware timestamp.
     """
     return datetime.now(tz=timezone.utc)
+
+
+def get_server_start() -> datetime:
+    """
+    Start of the server, the same in all its processes.
+
+    Set at the first call (in the gunicorn master, see `gunicorn_fractal.py`)
+    and inherited by the processes started afterwards (gunicorn workers).
+    """
+    os.environ.setdefault(SERVER_START_ENV_VAR, get_timestamp().isoformat())
+    return datetime.fromisoformat(os.environ[SERVER_START_ENV_VAR])
 
 
 def execute_command_sync(

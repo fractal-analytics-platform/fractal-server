@@ -21,7 +21,16 @@ All in `fractal_server.runner.v2.resume`, unless stated otherwise.
 
     Adopted SLURM jobs already in `AccountingRecordSlurm` are not recorded again.
 
-TODO: how plan and apply are triggered (admin endpoints, server startup); `started_before` must be the same in all gunicorn workers (the start of the gunicorn master).
+### Triggers
+
+With `FRACTAL_RESUME_JOBS_ON_STARTUP=true`, at server start (`fractal_server.app.resume`):
+
+- each worker lists, in a background thread, the `submitted` jobs started before the server start, and plans and applies each of them; then the row lock and the marker give each job to only one worker;
+- the launch arguments of `submit_workflow` (user, profile, resource, cache folder, SSH connection) are built before apply, as in the submit endpoint: if this fails, the job is left untouched and the error is logged;
+- each resumed job runs in a new thread, and is added to `app.state.jobs`;
+- the graceful shutdown is skipped (whatever `FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN`): jobs are left running at shutdown, and resumed at the next start.
+
+TODO: admin endpoints.
 
 ## Cases
 

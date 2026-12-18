@@ -39,6 +39,11 @@ class Settings(BaseSettings):
             Waiting time for the shutdown phase of executors, in seconds.
         FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN:
             If true, cancel existing SLURM jobs upon shutdown.
+        FRACTAL_RESUME_JOBS_ON_STARTUP:
+            If true, resume (or close) the jobs interrupted by a server stop
+            at server startup, and leave jobs running upon shutdown (ignoring
+            `FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN`). Only for resource types
+            that support resume.
         FRACTAL_REGISTRATION_URL:
             The URL of an instance-specific Fractal-registration help page.
         FRACTAL_HELP_EMAIL:
@@ -74,6 +79,7 @@ class Settings(BaseSettings):
     FRACTAL_API_MAX_JOB_LIST_LENGTH: int = 25
     FRACTAL_GRACEFUL_SHUTDOWN_TIME: float = 30.0
     FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN: Literal["true", "false"] = "true"
+    FRACTAL_RESUME_JOBS_ON_STARTUP: Literal["true", "false"] = "false"
     FRACTAL_REGISTRATION_URL: HttpUrl | None = None
     FRACTAL_HELP_EMAIL: EmailStr | None = None
     FRACTAL_DEFAULT_GROUP_NAME: Literal["All"] | None = None

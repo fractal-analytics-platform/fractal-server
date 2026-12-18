@@ -1,5 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
+from tempfile import mkdtemp
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +13,7 @@ from fractal_server.app.models.v2 import HistoryImageCache
 from fractal_server.app.models.v2 import HistoryRun
 from fractal_server.app.models.v2 import HistoryUnit
 from fractal_server.app.models.v2 import JobV2
+from fractal_server.app.resume import resume_jobs_on_startup
 from fractal_server.app.routes.api.v2._aux_functions import (
     _workflow_insert_task,
 )
@@ -23,6 +26,8 @@ from fractal_server.runner.v2.resume import ResumeError
 from fractal_server.runner.v2.resume import ResumePlan
 from fractal_server.runner.v2.resume import apply_resume_plan
 from fractal_server.runner.v2.resume import plan_resume
+from fractal_server.ssh._fabric import FractalSSHList
+from fractal_server.utils import SERVER_START_ENV_VAR
 from fractal_server.utils import get_timestamp
 
 DONE = HistoryUnitStatus.DONE
@@ -52,16 +57,20 @@ async def make_job(
         workflow = await workflow_factory(project_id=project.id)
         for ind in range(3):
             task = await task_factory(
-                user_id=user.id, index=ind, output_types={f"t{ind}": True}
+                user_id=user.id,
+                index=ind,
+                # Task groups are unique within the default user group
+                name=f"task{ind}-project{project.id}",
+                output_types={f"t{ind}": True},
             )
             await _workflow_insert_task(
                 workflow_id=workflow.id, task_id=task.id, db=db, order=ind
             )
         dataset = await dataset_factory(project_id=project.id)
-        working_dir = tmp_path / "job"
-        working_dir.mkdir()
+        working_dir = Path(mkdtemp(dir=tmp_path))
         (working_dir / WORKFLOW_LOG_FILENAME).write_text("workflow log\n")
         job_kwargs.setdefault("fractal_server_version", __VERSION__)
+        job_kwargs.setdefault("user_email", user.email)
         job = await job_factory(
             project_id=project.id,
             dataset_id=dataset.id,
@@ -349,3 +358,90 @@ async def test_apply_resume_plan_mark(
     plan = plan_resume(job_id=job.id, started_before=get_timestamp())
     assert plan.action == ResumeAction.NONE
     assert f"'{status}'" in plan.reason
+
+
+class _ThreadNow:
+    """
+    Replaces `Thread`, running the target in the current thread.
+    """
+
+    def __init__(self, *, target, args=(), kwargs=None, daemon):
+        self.start = lambda: target(*args, **(kwargs or {}))
+
+
+async def test_resume_jobs_on_startup(
+    db,
+    monkeypatch,
+    make_job,
+    MockCurrentUser,
+    slurm_rest_resource_profile_fake_db,
+):
+    _, prof = slurm_rest_resource_profile_fake_db
+    jobs = {}
+    for name, run_statuses in [
+        ("resumed", [DONE, SUBMITTED]),
+        ("done", [DONE, DONE, DONE]),
+        ("live", [DONE, SUBMITTED]),
+    ]:
+        if name == "live":
+            monkeypatch.setenv(
+                SERVER_START_ENV_VAR, get_timestamp().isoformat()
+            )
+        async with MockCurrentUser(profile_id=prof.id) as user:
+            jobs[name] = await make_job(user, run_statuses)
+    calls = []
+    monkeypatch.setattr("fractal_server.app.resume.Thread", _ThreadNow)
+    monkeypatch.setattr(
+        "fractal_server.app.resume.submit_workflow",
+        lambda **kwargs: calls.append(kwargs),
+    )
+    app = SimpleNamespace(
+        state=SimpleNamespace(jobs=[], fractal_ssh_list=FractalSSHList())
+    )
+
+    resume_jobs_on_startup(app)
+    assert [kwargs["job_id"] for kwargs in calls] == [jobs["resumed"].id]
+    assert calls[0]["resume"].first_task_index == 1
+    assert app.state.jobs == [jobs["resumed"].id]
+    db.expunge_all()
+    for name, status in [
+        ("resumed", JobStatusType.SUBMITTED),
+        ("done", JobStatusType.DONE),
+        ("live", JobStatusType.SUBMITTED),
+    ]:
+        assert (await db.get(JobV2, jobs[name].id)).status == status
+
+    # E.g. another gunicorn worker
+    resume_jobs_on_startup(app)
+    assert len(calls) == 1
+
+
+async def test_resume_jobs_on_startup_error(
+    db,
+    monkeypatch,
+    make_job,
+    MockCurrentUser,
+    slurm_rest_resource_profile_fake_db,
+):
+    _, prof = slurm_rest_resource_profile_fake_db
+    async with MockCurrentUser(profile_id=prof.id) as user:
+        job = await make_job(user, [DONE, SUBMITTED], with_unit=True)
+    monkeypatch.setenv(SERVER_START_ENV_VAR, get_timestamp().isoformat())
+    monkeypatch.setattr("fractal_server.app.resume.Thread", _ThreadNow)
+
+    class _FailingSSHList:
+        def get(self, **kwargs):
+            raise RuntimeError("SSH error")
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(jobs=[], fractal_ssh_list=_FailingSSHList())
+    )
+    resume_jobs_on_startup(app)
+    # The launch arguments come before apply, so the job is untouched
+    assert app.state.jobs == []
+    db.expunge_all()
+    job = await db.get(JobV2, job.id)
+    assert job.status == JobStatusType.SUBMITTED
+    assert "RESUME boot=" not in (job.log or "")
+    res = await db.execute(select(HistoryRun))
+    assert len(res.scalars().all()) == 2

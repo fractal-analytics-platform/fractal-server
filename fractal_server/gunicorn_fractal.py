@@ -5,7 +5,12 @@ import signal
 from gunicorn.glogging import Logger as GunicornLogger
 from uvicorn_worker import UvicornWorker
 
+from fractal_server.utils import get_server_start
+
 logger = logging.getLogger("uvicorn.error")
+
+# Imported by the gunicorn master, so that all workers share the server start
+get_server_start()
 
 
 class FractalGunicornLogger(GunicornLogger):
