@@ -3,6 +3,7 @@ import sys
 from devtools import debug
 
 from fractal_server.app.models.v2 import JobV2
+from fractal_server.app.models.v2 import WorkflowV2
 from fractal_server.app.routes.api.v2._aux_functions import (
     _workflow_insert_task,
 )
@@ -194,12 +195,13 @@ async def test_submit_workflow_resume(
         lambda **kwargs: calls.append(kwargs),
     )
     async with MockCurrentUser() as user:
-        task = await task_factory(user_id=user.id)
         project = await project_factory(user=user)
         workflow = await workflow_factory(project_id=project.id)
-        await _workflow_insert_task(
-            workflow_id=workflow.id, task_id=task.id, db=db, order=0
-        )
+        for ind in range(2):
+            task = await task_factory(user_id=user.id, index=ind)
+            await _workflow_insert_task(
+                workflow_id=workflow.id, task_id=task.id, db=db, order=ind
+            )
         dataset = await dataset_factory(project_id=project.id)
         job = await job_factory(
             project_id=project.id,
@@ -219,7 +221,10 @@ async def test_submit_workflow_resume(
             profile=prof,
             user_cache_dir=(tmp_path / "cache").as_posix(),
             resume=ResumeSpec(
-                first_task_index=1, type_filters={"a": True}, adopt_since=123
+                first_task_index=1,
+                type_filters={"a": True},
+                adopt_since=123,
+                first_task_settings={"args_parallel": {"x": 1}},
             ),
         )
 
@@ -230,3 +235,9 @@ async def test_submit_workflow_resume(
     assert kwargs["first_task_index"] == 1
     assert kwargs["job_type_filters"] == {"a": True}
     assert kwargs["adopt_since"] == 123
+    # The task runs with the settings it had started with...
+    assert kwargs["workflow"].task_list[1].args_parallel == {"x": 1}
+    # ...while the database keeps the edited ones
+    db.expunge_all()
+    workflow = await db.get(WorkflowV2, workflow.id)
+    assert workflow.task_list[1].args_parallel is None

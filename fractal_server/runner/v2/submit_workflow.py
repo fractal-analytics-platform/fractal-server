@@ -269,6 +269,9 @@ def submit_workflow(
             first_task_index = resume.first_task_index
             job_type_filters = resume.type_filters
             resume_kwargs = dict(adopt_since=resume.adopt_since)
+            # On the detached object, so the database keeps the user's edits
+            for key, value in (resume.first_task_settings or {}).items():
+                setattr(workflow.task_list[first_task_index], key, value)
         process_workflow(
             workflow=workflow,
             dataset=dataset,
