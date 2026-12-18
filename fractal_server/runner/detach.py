@@ -8,14 +8,12 @@ asked to stop (see `install_detach_signal_handlers`), and the runners check
 it while polling (see `BaseSlurmRunner._raise_if_detached`).
 """
 
-import functools
 import signal
 import threading
 from collections.abc import Callable
 from collections.abc import Generator
 from contextlib import contextmanager
 from types import FrameType
-from typing import Any
 
 from fractal_server.logger import set_logger
 
@@ -55,20 +53,6 @@ def track_active_job(job_id: int) -> Generator[None, None, None]:
     finally:
         with _active_jobs_lock:
             _active_jobs.discard(job_id)
-
-
-def tracks_active_job(func: Callable[..., Any]) -> Callable[..., Any]:
-    """
-    Decorator: register the `job_id` keyword argument of each call as run by
-    this process, during the call.
-    """
-
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        with track_active_job(kwargs["job_id"]):
-            return func(*args, **kwargs)
-
-    return wrapper
 
 
 def get_active_jobs() -> set[int]:

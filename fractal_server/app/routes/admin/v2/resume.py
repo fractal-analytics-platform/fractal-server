@@ -63,6 +63,7 @@ def _submit_workflow_kwargs(
         profile=launch.profile,
         fractal_ssh=fractal_ssh,
         resume=launch.resume,
+        job_lock=launch.job_lock,
     )
 
 
@@ -97,9 +98,9 @@ async def resume_orphans_on_startup(app: FastAPI) -> None:
     """
     Apply the resume plan of every job started before the server start.
 
-    Every gunicorn worker calls this; one of them runs it. A job is never
-    resumed twice in any case, see `apply_resume_plan`. Errors are logged,
-    never raised.
+    Every gunicorn worker calls this; one of them runs it (lock file). In any
+    case, a job never runs twice at the same time, also with several workers
+    or hosts, see `apply_resume_plan`. Errors are logged, never raised.
     """
     try:
         claimed = _claim_startup_resume()

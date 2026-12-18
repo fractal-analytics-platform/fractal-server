@@ -48,6 +48,7 @@ The plan is refused (nothing changes) if, among others: the project, workflow or
 
 ## Apply and adoption
 
+- Each run of a job (`submit_workflow`) holds a PostgreSQL advisory lock of the job, in a dedicated database session: it is released when the run ends, and also when its process is killed. Applying a plan takes the same lock, and hands it over to the relaunched run; if another session holds it, another worker, process or host runs the job, and the plan is refused. So a job never runs twice at the same time, even with workers that do not share the server start (e.g. `uvicorn --workers`) or with two servers on the same database. A plan is also refused if `job.log` changed since it was made (e.g. another resume).
 - `POST` locks the job row (`FOR UPDATE SKIP LOCKED`), writes a marker `RESUME boot=<server start> k=<k> <case> -> <action>` in `job.log` and commits once. The marker blocks a second resume of the job by the same server start (also from another worker) and lets an interrupted resume be recognised. Mark-only cases then zip the job folder, as at a normal job end.
 - The relaunched job starts at task k with the replayed type filters, in the existing job folder (a leftover `detach` file is removed). For each SLURM job of task k, the runner adopts the existing SLURM job of the same batch (same stdout path) if it was submitted with the same script: if pending or running it keeps polling, if finished it fetches the outputs. Missing SLURM jobs are submitted (for `slurm_ssh`, only their input files are sent, not to overwrite the remote files of adopted jobs); if the script of an existing one differs or is missing, the task fails.
 
@@ -59,7 +60,8 @@ The request is made as soon as the worker receives SIGTERM or SIGINT: uvicorn wa
 
 ## Limitations
 
-- **One server instance at a time.** The lock file is local to the machine/container, so two instances (e.g. two Kubernetes pods during a rolling update) could both resume the same jobs, and the old one cancels them at its shutdown. On Kubernetes, use the `Recreate` deployment strategy (`replicas: 1` alone is not enough).
+- **One server instance at a time.** The job lock prevents two runs of a job, but with two instances (e.g. two Kubernetes pods during a rolling update) the old one may still cancel its jobs at its shutdown (`FRACTAL_SHUTDOWN_MODE=cancel`). On Kubernetes, use the `Recreate` deployment strategy (`replicas: 1` alone is not enough).
+- Each running job holds one database connection for its lock (outside of the connection pool).
 - If a single gunicorn worker dies while the server keeps running, its jobs started after the server start, so they are not listed as orphans. They can be resumed with `POST ...?force=true`, but only once no live worker runs them.
 - The shared start time relies on `--logger-class fractal_server.gunicorn_fractal.FractalGunicornLogger`; without it, each worker uses its own start time.
 - There is no limit on the number of resumes of the same job.

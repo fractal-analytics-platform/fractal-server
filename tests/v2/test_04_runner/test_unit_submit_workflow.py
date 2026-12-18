@@ -337,3 +337,79 @@ async def test_submit_workflow_resume(
     assert job.status == JobStatusType.FAILED
     assert job.log.startswith("Job resumed after a server restart, from task 1")
     assert "LocalRunner does not support resume" in job.log
+
+
+async def test_submit_workflow_job_lock(
+    tmp_path,
+    project_factory,
+    workflow_factory,
+    task_factory,
+    dataset_factory,
+    job_factory,
+    MockCurrentUser,
+    db,
+    local_resource_profile_objects,
+    monkeypatch,
+):
+    """
+    WHEN another process holds the lock of the job (and so runs it)
+    THEN `submit_workflow` leaves the job alone
+    OTHERWISE it holds the lock while it runs the job, and releases it
+    """
+    import fractal_server.runner.v2.submit_workflow
+    from fractal_server.runner.job_lock import JobLock
+
+    res, prof = local_resource_profile_objects[:]
+    lock_held_while_running = []
+
+    def _process_workflow(**kwargs):
+        lock_held_while_running.append(not JobLock(kwargs["job_id"]).acquire())
+
+    monkeypatch.setattr(
+        fractal_server.runner.v2.submit_workflow,
+        "_get_process_workflow",
+        lambda resource_type: _process_workflow,
+    )
+    async with MockCurrentUser() as user:
+        task = await task_factory(user_id=user.id)
+        project = await project_factory(user=user)
+        workflow = await workflow_factory(project_id=project.id)
+        await _workflow_insert_task(
+            workflow_id=workflow.id, task_id=task.id, db=db, order=0
+        )
+        dataset = await dataset_factory(project_id=project.id)
+        working_dir = tmp_path / "job_dir"
+        job = await job_factory(
+            project_id=project.id,
+            dataset_id=dataset.id,
+            workflow_id=workflow.id,
+            working_dir=working_dir.as_posix(),
+            working_dir_user=working_dir.as_posix(),
+            status=JobStatusType.SUBMITTED,
+        )
+        db.expunge_all()
+        kwargs = dict(
+            workflow_id=workflow.id,
+            dataset_id=dataset.id,
+            job_id=job.id,
+            user_id=user.id,
+            resource=res,
+            profile=prof,
+            user_cache_dir=tmp_path / "cache",
+        )
+
+        other_process = JobLock(job.id)
+        assert other_process.acquire()
+        submit_workflow(**kwargs)
+        assert lock_held_while_running == []
+        assert not working_dir.exists()
+        other_process.release()
+
+        submit_workflow(**kwargs)
+        assert lock_held_while_running == [True]
+        released = JobLock(job.id)
+        assert released.acquire()
+        released.release()
+
+    job = await db.get(JobV2, job.id)
+    assert job.status == JobStatusType.DONE

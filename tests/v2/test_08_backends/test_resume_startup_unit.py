@@ -68,6 +68,7 @@ async def test_resume_orphans_on_startup(monkeypatch, claimed):
             resource=SimpleNamespace(type="slurm_ssh", host="host"),
             profile=SimpleNamespace(username="user", ssh_key_path="/key"),
             resume="spec",
+            job_lock="lock",
         )
 
     submitted = []
@@ -102,6 +103,7 @@ async def test_resume_orphans_on_startup(monkeypatch, claimed):
     assert submitted[0]["job_id"] == 1
     assert submitted[0]["fractal_ssh"] == "ssh:user@host"
     assert submitted[0]["resume"] == "spec"
+    assert submitted[0]["job_lock"] == "lock"
     # Jobs already resumed by this server are not listed again
     assert listed_with == [BOOT_MARKER]
 

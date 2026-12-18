@@ -26,7 +26,7 @@ from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.logger import get_logger
 from fractal_server.logger import reset_logger_handlers
 from fractal_server.logger import set_logger
-from fractal_server.runner.detach import tracks_active_job
+from fractal_server.runner.detach import track_active_job
 from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.base_runner import BaseRunner
@@ -36,6 +36,7 @@ from fractal_server.runner.executors.slurm_ssh.runner import SlurmSSHRunner
 from fractal_server.runner.executors.slurm_sudo.runner import SlurmSudoRunner
 from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import WORKFLOW_LOG_FILENAME
+from fractal_server.runner.job_lock import JobLock
 from fractal_server.ssh._fabric import FractalSSH
 from fractal_server.types import AttributeFilters
 from fractal_server.utils import get_timestamp
@@ -46,6 +47,8 @@ from ._slurm_rest import process_workflow as slurm_rest_process_workflow
 from ._slurm_ssh import process_workflow as slurm_ssh_process_workflow
 from ._slurm_sudo import process_workflow as slurm_sudo_process_workflow
 from .resume.spec import ResumeSpec
+
+logger = set_logger(__name__)
 
 
 class ProcessWorkflowType(Protocol):
@@ -127,7 +130,6 @@ def fail_job(
     return
 
 
-@tracks_active_job
 def submit_workflow(
     *,
     workflow_id: int,
@@ -140,6 +142,7 @@ def submit_workflow(
     worker_init: str | None = None,
     fractal_ssh: FractalSSH | None = None,
     resume: ResumeSpec | None = None,
+    job_lock: JobLock | None = None,
 ) -> None:
     """
     Prepares a workflow and applies it to a dataset
@@ -176,6 +179,57 @@ def submit_workflow(
         resume:
             If set, continue an orphaned job (only for runners with
             `supports_resume`), adopting its existing SLURM jobs.
+        job_lock:
+            Lock of the job, already taken (by `apply_resume_plan`). If
+            unset, it is taken here, and if another process holds it (and so
+            runs the job), the job is left alone.
+    """
+    if job_lock is None:
+        job_lock = JobLock(job_id)
+        try:
+            locked = job_lock.acquire()
+        except Exception as e:
+            # Run anyway, only a concurrent resume could run the job too
+            logger.warning(f"Cannot lock job {job_id}, original error: {e}")
+            locked = True
+        if not locked:
+            logger.error(
+                f"Job {job_id} is locked by another process, which runs it."
+            )
+            return
+    try:
+        with track_active_job(job_id):
+            _submit_workflow(
+                workflow_id=workflow_id,
+                dataset_id=dataset_id,
+                job_id=job_id,
+                user_id=user_id,
+                user_cache_dir=user_cache_dir,
+                resource=resource,
+                profile=profile,
+                worker_init=worker_init,
+                fractal_ssh=fractal_ssh,
+                resume=resume,
+            )
+    finally:
+        job_lock.release()
+
+
+def _submit_workflow(
+    *,
+    workflow_id: int,
+    dataset_id: int,
+    job_id: int,
+    user_id: int,
+    user_cache_dir: str,
+    resource: Resource,
+    profile: Profile,
+    worker_init: str | None = None,
+    fractal_ssh: FractalSSH | None = None,
+    resume: ResumeSpec | None = None,
+) -> None:
+    """
+    See `submit_workflow`.
     """
     # Declare runner backend and set `process_workflow` function
     logger_name = f"WF{workflow_id}_job{job_id}"

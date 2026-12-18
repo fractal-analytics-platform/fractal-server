@@ -13,6 +13,7 @@
     * Detach SLURM runners from their jobs when a `detach` file appears in the job folder, without cancelling SLURM jobs or marking anything as failed.
     * Add resume of orphaned jobs (cases C0 to C6) for runners that support it (`slurm_sudo` and `slurm_rest`), adopting the existing SLURM jobs of the interrupted task.
     * List existing SLURM jobs of the `slurm_sudo` runner with `sacct` and `squeue`, for adoption.
+    * Hold a PostgreSQL advisory lock of each job while it runs, so that a resume never starts a second run of a job, also across workers and hosts; refuse stale resume plans.
     * Support resume for the `slurm_ssh` runner (`sacct` and `squeue` over SSH); when adopting, only send the input files of the SLURM jobs to submit.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
     * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (self mode).

@@ -8,6 +8,7 @@ The database tells where the job stopped; SLURM (via the stdout path stored
 for each job) tells which SLURM jobs of the interrupted task can be adopted.
 """
 
+import hashlib
 import os
 import re
 from copy import copy
@@ -127,6 +128,8 @@ class ResumePlan(BaseModel):
     other_slurm_jobs: list[ExistingSlurmJob] = Field(default_factory=list)
     resume_marker_present: bool = False
     previously_resumed_task_index: int | None = None
+    # `job.log` when planning, to refuse a stale plan
+    log_digest: str = ""
     reasons: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
@@ -178,6 +181,13 @@ def _selection_from_units(
         return [url for unit in units for url in unit.zarr_urls]
     # Non-parallel unit, or compound init unit (the first one)
     return list(units[0].zarr_urls) if units else []
+
+
+def job_log_digest(log: str | None) -> str:
+    """
+    Digest of `job.log`, which changes at each resume.
+    """
+    return hashlib.sha256((log or "").encode()).hexdigest()
 
 
 def last_resumed_task_index(log: str | None) -> int | None:
@@ -237,6 +247,7 @@ def plan_resume(
             start_timestamp=job.start_timestamp,
             resume_marker_present=RESUME_MARKER in (job.log or ""),
             previously_resumed_task_index=last_resumed_task_index(job.log),
+            log_digest=job_log_digest(job.log),
         )
         ctx = _plan_from_db(
             db=db, job=job, plan=plan, started_before=started_before

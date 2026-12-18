@@ -3,6 +3,8 @@ Plan and apply the resume of an orphaned job (cases C0-C6), with a database
 but without a cluster.
 """
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -26,8 +28,11 @@ from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
 from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
 from fractal_server.runner.executors.slurm_ssh.runner import SlurmSSHRunner
 from fractal_server.runner.executors.slurm_sudo.runner import SlurmSudoRunner
+from fractal_server.runner.job_lock import JobLock
+from fractal_server.runner.v2.resume import actions as actions_module
 from fractal_server.runner.v2.resume import plan as plan_module
 from fractal_server.runner.v2.resume.actions import ResumeError
+from fractal_server.runner.v2.resume.actions import ResumeLaunch
 from fractal_server.runner.v2.resume.actions import apply_resume_plan
 from fractal_server.runner.v2.resume.plan import ACCOUNTING_START_MARGIN
 from fractal_server.runner.v2.resume.plan import BOOT_MARKER
@@ -357,6 +362,8 @@ async def test_apply_resume(db, orphan, tmp_path):
         == (tmp_path / "project/fractal/.fractal_cache").as_posix()
     )
     assert launch.resource.type == ResourceType.SLURM_SUDO
+    assert launch.job_lock.locked
+    launch.job_lock.release()
 
     job_id = job.id
     db.expire_all()
@@ -445,6 +452,7 @@ async def test_resume_endpoints(
         assert kwargs["job_id"] == job_resume.id
         assert kwargs["fractal_ssh"] is None
         assert kwargs["resume"].first_task_index == 1
+        kwargs["job_lock"].release()
         assert job_resume.id in app.state.jobs
         res = await client.post(f"{PREFIX}/job/{job_resume.id}/")
         assert res.status_code == 422
@@ -454,3 +462,70 @@ async def test_resume_endpoints(
         db.expire_all()
         job = await db.get(JobV2, job_id)
         assert job.status == status
+
+
+async def test_apply_concurrent(orphan):
+    """
+    Two concurrent appliers of the same plan: only one of them resumes.
+    """
+    job = await orphan(runs=[DONE, UNITS])
+    plan = _plan(job.id, check_remote=False)
+    barrier = threading.Barrier(2)
+
+    def _apply():
+        barrier.wait()
+        try:
+            return apply_resume_plan(plan)
+        except ResumeError as e:
+            return e
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: _apply(), range(2)))
+    launches = [o for o in outcomes if isinstance(o, ResumeLaunch)]
+    errors = [o for o in outcomes if isinstance(o, ResumeError)]
+    assert len(launches) == 1
+    assert len(errors) == 1
+    launches[0].job_lock.release()
+
+
+async def test_apply_while_running_elsewhere(db, orphan, monkeypatch):
+    """
+    Another worker or host (another boot marker) cannot resume a job while
+    its rerun holds the job lock, nor with a plan made before that resume.
+    """
+    job = await orphan(runs=[DONE, UNITS])
+    stale_plan = _plan(job.id, check_remote=False)
+    launch = apply_resume_plan(_plan(job.id, check_remote=False))
+    other_marker = BOOT_MARKER.replace("RESUME boot=", "RESUME boot=other-")
+    monkeypatch.setattr(actions_module, "BOOT_MARKER", other_marker)
+    plan = _plan(job.id, check_remote=False)
+    assert plan.action == ResumeAction.RESUME
+    try:
+        with pytest.raises(ResumeError, match="run by another server"):
+            apply_resume_plan(plan)
+        # As `submit_workflow`, which runs the job and holds the lock
+        other_lock = JobLock(job.id)
+        assert not other_lock.acquire()
+    finally:
+        launch.job_lock.release()
+
+    # Once the rerun is gone (e.g. killed), a fresh plan can be applied but
+    # not a stale one
+    with pytest.raises(ResumeError, match="changed since the plan"):
+        apply_resume_plan(stale_plan)
+    launch = apply_resume_plan(_plan(job.id, check_remote=False))
+    launch.job_lock.release()
+
+
+def test_job_lock():
+    lock_a = JobLock(123)
+    lock_b = JobLock(123)
+    assert lock_a.acquire()
+    assert lock_a.acquire()
+    assert not lock_b.acquire()
+    assert JobLock(124).acquire() is True
+    lock_a.release()
+    assert not lock_a.locked
+    assert lock_b.acquire()
+    lock_b.release()
+    lock_b.release()

@@ -18,6 +18,7 @@ from fractal_server.app.models.v2 import ProjectV2
 from fractal_server.app.models.v2 import Resource
 from fractal_server.app.schemas.v2 import JobStatusType
 from fractal_server.runner.filenames import WORKFLOW_LOG_FILENAME
+from fractal_server.runner.job_lock import JobLock
 from fractal_server.utils import get_timestamp
 from fractal_server.zip_tools import _zip_folder_to_file_and_remove
 
@@ -27,6 +28,7 @@ from .plan import FRACTAL_CACHE_DIR
 from .plan import ResumeAction
 from .plan import ResumeCase
 from .plan import ResumePlan
+from .plan import job_log_digest
 from .spec import ResumeSpec
 
 MARK_ONLY_REASONS = {
@@ -47,6 +49,8 @@ class ResumeError(RuntimeError):
 class ResumeLaunch:
     """
     Arguments of `submit_workflow`, except `fractal_ssh`.
+
+    `job_lock` is held, and `submit_workflow` releases it.
     """
 
     workflow_id: int
@@ -58,12 +62,19 @@ class ResumeLaunch:
     resource: Resource
     profile: Profile
     resume: ResumeSpec
+    job_lock: JobLock
 
 
 def apply_resume_plan(plan: ResumePlan) -> ResumeLaunch | None:
     """
     Returns:
         What to launch, or `None` if the job was only marked done/failed.
+
+    Raises:
+        ResumeError:
+            If there is nothing to apply, if another process (also on
+            another host) runs the job or applies its resume (job lock), or
+            if the job changed since the plan.
     """
     if plan.action not in (
         ResumeAction.RESUME,
@@ -71,7 +82,22 @@ def apply_resume_plan(plan: ResumePlan) -> ResumeLaunch | None:
         ResumeAction.MARK_FAILED,
     ):
         raise ResumeError(f"Nothing to apply for action '{plan.action}'.")
+    job_lock = JobLock(plan.job_id)
+    if not job_lock.acquire():
+        raise ResumeError("Job is run by another server process.")
+    try:
+        launch = _apply_resume_plan(plan=plan, job_lock=job_lock)
+    except BaseException:
+        job_lock.release()
+        raise
+    if launch is None:
+        job_lock.release()
+    return launch
 
+
+def _apply_resume_plan(
+    *, plan: ResumePlan, job_lock: JobLock
+) -> ResumeLaunch | None:
     now = get_timestamp()
     # Written to `job.log`: blocks a second resume by the same server boot,
     # and its `k=` lets a later plan recognise an interrupted resume
@@ -89,11 +115,16 @@ def apply_resume_plan(plan: ResumePlan) -> ResumeLaunch | None:
             raise ResumeError(f"Job status is '{job.status}'.")
         if marker in log:
             raise ResumeError("Job was already resumed by this server.")
+        if job_log_digest(job.log) != plan.log_digest:
+            # E.g. resumed by another server process since the plan
+            raise ResumeError("Job changed since the plan, plan it again.")
         # NOTE: there is no limit on the number of resumes of a job (see the
         # limitations in `docs/internals/integrations/resume.md`)
 
         info = plan.interrupted_task
         run_id = info.history_run_id if info is not None else None
+        if run_id is not None and db.get(HistoryRun, run_id) is None:
+            raise ResumeError("Job changed since the plan, plan it again.")
         if run_id is not None and plan.action == ResumeAction.RESUME:
             # Units and their image-cache rows go by cascade; the rerun
             # creates new ones for the same images
@@ -158,6 +189,7 @@ def apply_resume_plan(plan: ResumePlan) -> ResumeLaunch | None:
                     adopt_since=int(job.start_timestamp.timestamp())
                     - ACCOUNTING_START_MARGIN,
                 ),
+                job_lock=job_lock,
             )
             db.expunge_all()
             return launch
