@@ -6,6 +6,7 @@
     * Create a job together with its working directories, in a single database commit.
 * Runner:
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
+    * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (self mode).
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 

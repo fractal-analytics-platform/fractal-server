@@ -39,7 +39,8 @@ class ValidProfileSlurmSudo(BaseModel):
         resource_type: Type of the corresponding resource.
         username:
             SLURM user to impersonate (e.g. as in
-            `sudo -u username sbatch /some/script.sh`).
+            `sudo -u username sbatch /some/script.sh`). If this is the user
+            who runs fractal-server, commands run without `sudo`.
     """
 
     name: NonEmptyStr

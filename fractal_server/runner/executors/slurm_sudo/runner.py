@@ -1,5 +1,6 @@
 import logging
 import os
+import pwd
 import shlex
 import subprocess  # nosec
 from concurrent.futures import ThreadPoolExecutor
@@ -47,13 +48,30 @@ def _subprocess_run_or_raise(
         raise JobExecutionError(info=error_msg)
 
 
+def _get_current_user() -> str:
+    """
+    Name of the user running this process (from its effective UID).
+    """
+    return pwd.getpwuid(os.geteuid()).pw_name
+
+
 class SlurmSudoRunner(BaseSlurmRunner):
     """
     Runner implementation for a computational `slurm_sudo` resource.
+
+    Commands that must run as the SLURM user (`mkdir`, `sbatch`, `scancel`
+    and `cat`) go through `sudo -u`, unless the SLURM user is the user who
+    runs fractal-server ("self mode"): then they run directly, and no `sudo`
+    permission is needed.
+
+    Attributes:
+        slurm_user: SLURM user, from `profile.username`.
+        self_mode: Whether `slurm_user` is the user who runs fractal-server.
     """
 
     slurm_user: str
     slurm_account: str | None = None
+    self_mode: bool
 
     def __init__(
         self,
@@ -76,6 +94,12 @@ class SlurmSudoRunner(BaseSlurmRunner):
         """
 
         self.slurm_user = profile.username
+        self.self_mode = self.slurm_user == _get_current_user()
+        if self.self_mode:
+            logger.info(
+                f"SLURM user '{self.slurm_user}' runs fractal-server, "
+                "commands will run without `sudo`."
+            )
         self.shared_config = JobRunnerConfigSLURM(**resource.jobs_runner_config)
 
         super().__init__(
@@ -97,9 +121,19 @@ class SlurmSudoRunner(BaseSlurmRunner):
         Path(folder).mkdir(parents=True, mode=0o755)
         os.umask(original_umask)
 
+    @property
+    def _sudo_user(self: Self) -> str | None:
+        """
+        User to impersonate via `sudo -u`, or `None` in self mode.
+        """
+        return None if self.self_mode else self.slurm_user
+
     @override
     def _mkdir_remote_folder(self: Self, folder: str) -> None:
-        _mkdir_as_user(folder=folder, user=self.slurm_user)
+        if self.self_mode:
+            _run_command_as_user(cmd=f"mkdir -p {folder}", check=True)
+        else:
+            _mkdir_as_user(folder=folder, user=self.slurm_user)
 
     def _is_error_skippable(self, error_string: str) -> bool:
         return "no such file or directory" in error_string.lower()
@@ -135,7 +169,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
             try:
                 res = _run_command_as_user(
                     cmd=f"cat {source}",
-                    user=self.slurm_user,
+                    user=self._sudo_user,
                     check=True,
                 )
                 # Write local file
@@ -197,7 +231,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
     def _run_remote_cmd(self: Self, cmd: str) -> str:
         res = _run_command_as_user(
             cmd=cmd,
-            user=self.slurm_user,
+            user=self._sudo_user,
             check=True,
         )
         return res.stdout
