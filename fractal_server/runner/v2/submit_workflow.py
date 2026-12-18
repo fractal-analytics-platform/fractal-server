@@ -8,6 +8,7 @@ the individual backends.
 
 import os
 import traceback
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -25,8 +26,17 @@ from fractal_server.app.schemas.v2 import ResourceType
 from fractal_server.logger import get_logger
 from fractal_server.logger import reset_logger_handlers
 from fractal_server.logger import set_logger
+from fractal_server.runner.detach import track_active_job
+from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
+from fractal_server.runner.executors.base_runner import BaseRunner
+from fractal_server.runner.executors.local.runner import LocalRunner
+from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
+from fractal_server.runner.executors.slurm_ssh.runner import SlurmSSHRunner
+from fractal_server.runner.executors.slurm_sudo.runner import SlurmSudoRunner
+from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import WORKFLOW_LOG_FILENAME
+from fractal_server.runner.job_lock import JobLock
 from fractal_server.ssh._fabric import FractalSSH
 from fractal_server.types import AttributeFilters
 from fractal_server.utils import get_timestamp
@@ -36,6 +46,9 @@ from ._local import process_workflow as local_process_workflow
 from ._slurm_rest import process_workflow as slurm_rest_process_workflow
 from ._slurm_ssh import process_workflow as slurm_ssh_process_workflow
 from ._slurm_sudo import process_workflow as slurm_sudo_process_workflow
+from .resume.spec import ResumeSpec
+
+logger = set_logger(__name__)
 
 
 class ProcessWorkflowType(Protocol):
@@ -79,6 +92,23 @@ def _get_process_workflow(resource_type: str) -> ProcessWorkflowType:
             raise ValueError(f"Unknown resource type: {resource_type}.")
 
 
+def get_runner_class(resource_type: str) -> type[BaseRunner]:
+    """
+    Runner class for a resource type.
+    """
+    match resource_type:
+        case ResourceType.LOCAL:
+            return LocalRunner
+        case ResourceType.SLURM_SUDO:
+            return SlurmSudoRunner
+        case ResourceType.SLURM_SSH:
+            return SlurmSSHRunner
+        case ResourceType.SLURM_REST:
+            return SlurmRestRunner
+        case _:
+            raise ValueError(f"Unknown resource type: {resource_type}.")
+
+
 def fail_job(
     *,
     db: DBSyncSession,
@@ -111,6 +141,8 @@ def submit_workflow(
     profile: Profile,
     worker_init: str | None = None,
     fractal_ssh: FractalSSH | None = None,
+    resume: ResumeSpec | None = None,
+    job_lock: JobLock | None = None,
 ) -> None:
     """
     Prepares a workflow and applies it to a dataset
@@ -144,6 +176,60 @@ def submit_workflow(
         fractal_ssh:
             SSH object, for when `resource.type` is `slurm_ssh` or
             `slurm_rest`.
+        resume:
+            If set, continue an orphaned job (only for runners with
+            `supports_resume`), adopting its existing SLURM jobs.
+        job_lock:
+            Lock of the job, already taken (by `apply_resume_plan`). If
+            unset, it is taken here, and if another process holds it (and so
+            runs the job), the job is left alone.
+    """
+    if job_lock is None:
+        job_lock = JobLock(job_id)
+        try:
+            locked = job_lock.acquire()
+        except Exception as e:
+            # Run anyway, only a concurrent resume could run the job too
+            logger.warning(f"Cannot lock job {job_id}, original error: {e}")
+            locked = True
+        if not locked:
+            logger.error(
+                f"Job {job_id} is locked by another process, which runs it."
+            )
+            return
+    try:
+        with track_active_job(job_id):
+            _submit_workflow(
+                workflow_id=workflow_id,
+                dataset_id=dataset_id,
+                job_id=job_id,
+                user_id=user_id,
+                user_cache_dir=user_cache_dir,
+                resource=resource,
+                profile=profile,
+                worker_init=worker_init,
+                fractal_ssh=fractal_ssh,
+                resume=resume,
+            )
+    finally:
+        job_lock.release()
+
+
+def _submit_workflow(
+    *,
+    workflow_id: int,
+    dataset_id: int,
+    job_id: int,
+    user_id: int,
+    user_cache_dir: str,
+    resource: Resource,
+    profile: Profile,
+    worker_init: str | None = None,
+    fractal_ssh: FractalSSH | None = None,
+    resume: ResumeSpec | None = None,
+) -> None:
+    """
+    See `submit_workflow`.
     """
     # Declare runner backend and set `process_workflow` function
     logger_name = f"WF{workflow_id}_job{job_id}"
@@ -180,17 +266,22 @@ def submit_workflow(
             # Define local/remote folders, and create local folder
             local_job_dir = Path(job.working_dir)
             remote_job_dir = Path(job.working_dir_user)
+            # On resume, the folder of the interrupted run is reused
+            exist_ok = resume is not None
             match resource.type:
                 case ResourceType.LOCAL:
-                    local_job_dir.mkdir(parents=True, exist_ok=False)
+                    local_job_dir.mkdir(parents=True, exist_ok=exist_ok)
                 case ResourceType.SLURM_SUDO:
                     original_umask = os.umask(0)
                     local_job_dir.mkdir(
-                        parents=True, mode=0o755, exist_ok=False
+                        parents=True, mode=0o755, exist_ok=exist_ok
                     )
                     os.umask(original_umask)
                 case ResourceType.SLURM_SSH | ResourceType.SLURM_REST:
-                    local_job_dir.mkdir(parents=True, exist_ok=False)
+                    local_job_dir.mkdir(parents=True, exist_ok=exist_ok)
+            if resume is not None:
+                # Left by a detach that the interrupted run did not see
+                Path(local_job_dir, DETACH_FILENAME).unlink(missing_ok=True)
 
         except Exception as e:
             error_type = type(e).__name__
@@ -228,10 +319,14 @@ def submit_workflow(
             logger_name=logger_name,
             log_file_path=log_file_path,
         )
-        logger.info(
-            f'Start execution of workflow "{workflow.name}"; '
-            f"more logs at {str(log_file_path)}"
-        )
+        if resume is None:
+            start_msg = f'Start execution of workflow "{workflow.name}"'
+        else:
+            start_msg = (
+                f'Resume execution of workflow "{workflow.name}" after a '
+                f"server restart, from task {resume.first_task_index}"
+            )
+        logger.info(f"{start_msg}; more logs at {str(log_file_path)}")
         logger.debug(f"Resource name: {resource.name}")
         logger.debug(f"Profile name: {profile.name}")
         logger.debug(f"Username: {profile.username}")
@@ -250,9 +345,29 @@ def submit_workflow(
         logger.debug(f'START workflow "{workflow.name}"')
         job_working_dir = job.working_dir
 
+    resume_note = (
+        "Job resumed after a server restart, from task "
+        f"{resume.first_task_index}.\n"
+        if resume is not None
+        else ""
+    )
+    detached = False
     try:
         process_workflow = _get_process_workflow(resource.type)
         logger.debug(f"Backend: {process_workflow.__module__}")
+        first_task_index = job.first_task_index
+        job_type_filters = job.type_filters
+        if resume is not None:
+            runner_class = get_runner_class(resource.type)
+            if not runner_class.supports_resume:
+                raise RuntimeError(
+                    f"{runner_class.__name__} does not support resume."
+                )
+            process_workflow = partial(
+                process_workflow, adopt_since=resume.adopt_since
+            )
+            first_task_index = resume.first_task_index
+            job_type_filters = resume.type_filters
         process_workflow(
             workflow=workflow,
             dataset=dataset,
@@ -262,10 +377,10 @@ def submit_workflow(
             workflow_dir_remote=remote_job_dir,
             logger_name=logger_name,
             worker_init=worker_init,
-            first_task_index=job.first_task_index,
+            first_task_index=first_task_index,
             last_task_index=job.last_task_index,
             job_attribute_filters=job.attribute_filters,
-            job_type_filters=job.type_filters,
+            job_type_filters=job_type_filters,
             resource=resource,
             profile=profile,
             user_cache_dir=user_cache_dir,
@@ -290,6 +405,16 @@ def submit_workflow(
             db_sync.merge(job)
             db_sync.commit()
 
+    except JobDetached:
+        # App shutdown with `FRACTAL_SHUTDOWN_MODE=detach`: leave the job
+        # `submitted` and its folder in place, so that it can be resumed.
+        detached = True
+        logger.info(
+            f'Detached from workflow "{workflow.name}", '
+            "the job stays submitted."
+        )
+        Path(job_working_dir, DETACH_FILENAME).unlink(missing_ok=True)
+
     except JobExecutionError as e:
         logger.debug(f'FAILED workflow "{workflow.name}", JobExecutionError.')
         logger.info(f'Workflow "{workflow.name}" failed (JobExecutionError).')
@@ -299,7 +424,7 @@ def submit_workflow(
                 db=db_sync,
                 job=job,
                 log_msg=(
-                    f"JOB ERROR in Fractal job {job.id}:\n"
+                    f"{resume_note}JOB ERROR in Fractal job {job.id}:\n"
                     f"TRACEBACK:\n{e.assemble_error()}"
                 ),
                 logger_name=logger_name,
@@ -316,7 +441,7 @@ def submit_workflow(
                 db=db_sync,
                 job=job,
                 log_msg=(
-                    f"UNKNOWN ERROR in Fractal job {job.id}\n"
+                    f"{resume_note}UNKNOWN ERROR in Fractal job {job.id}\n"
                     f"TRACEBACK:\n{current_traceback}"
                 ),
                 logger_name=logger_name,
@@ -324,4 +449,5 @@ def submit_workflow(
 
     finally:
         reset_logger_handlers(logger)
-        _zip_folder_to_file_and_remove(folder=job_working_dir)
+        if not detached:
+            _zip_folder_to_file_and_remove(folder=job_working_dir)

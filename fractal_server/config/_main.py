@@ -39,6 +39,15 @@ class Settings(BaseSettings):
             Waiting time for the shutdown phase of executors, in seconds.
         FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN:
             If true, cancel existing SLURM jobs upon shutdown.
+            Only relevant for `FRACTAL_SHUTDOWN_MODE=cancel`.
+        FRACTAL_SHUTDOWN_MODE:
+            What happens to the running jobs of a SLURM backend upon a
+            graceful shutdown. With `cancel`, their SLURM jobs are cancelled
+            and the jobs are marked as failed (see
+            `FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN`). With `detach`, the runners
+            stop following their SLURM jobs, which keep running, and the jobs
+            stay `submitted`, so that they can be resumed later; SIGTERM and
+            SIGINT trigger the detach right away.
         FRACTAL_REGISTRATION_URL:
             The URL of an instance-specific Fractal-registration help page.
         FRACTAL_HELP_EMAIL:
@@ -74,6 +83,7 @@ class Settings(BaseSettings):
     FRACTAL_API_MAX_JOB_LIST_LENGTH: int = 25
     FRACTAL_GRACEFUL_SHUTDOWN_TIME: float = 30.0
     FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN: Literal["true", "false"] = "true"
+    FRACTAL_SHUTDOWN_MODE: Literal["cancel", "detach"] = "cancel"
     FRACTAL_REGISTRATION_URL: HttpUrl | None = None
     FRACTAL_HELP_EMAIL: EmailStr | None = None
     FRACTAL_DEFAULT_GROUP_NAME: Literal["All"] | None = None

@@ -23,6 +23,7 @@ from fractal_server.exceptions import HTTPExceptionWithData
 
 from .app.routes.aux._runner import _backend_supports_shutdown
 from .app.shutdown import cleanup_after_shutdown
+from .app.shutdown import detach_after_shutdown
 from .config import get_db_settings
 from .config import get_email_settings
 from .config import get_settings
@@ -32,6 +33,10 @@ from .logger import config_uvicorn_loggers
 from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
+from .runner.detach import clear_detach_request
+from .runner.detach import get_active_jobs
+from .runner.detach import install_detach_signal_handlers
+from .runner.detach import restore_signal_handlers
 from .syringe import Inject
 
 
@@ -128,6 +133,21 @@ async def lifespan(app: FastAPI):
 
     await _check_submitted_jobs(logger_name=logger_name)
 
+    clear_detach_request()
+    detach = (
+        _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
+        and settings.FRACTAL_SHUTDOWN_MODE == "detach"
+    )
+    replaced_signal_handlers = {}
+    if detach:
+        # Uvicorn waits for running jobs before the teardown below
+        replaced_signal_handlers = install_detach_signal_handlers()
+        logger_startup.info(
+            "FRACTAL_SHUTDOWN_MODE=detach: a shutdown leaves running jobs "
+            "submitted (detach on signals "
+            f"{[sig.name for sig in replaced_signal_handlers]})."
+        )
+
     config_uvicorn_loggers()
     logger_startup.info("END")
     reset_logger_handlers(logger_startup)
@@ -137,19 +157,45 @@ async def lifespan(app: FastAPI):
     logger_teardown = set_logger("lifespan.teardown")
     logger_teardown.info("START")
 
-    if is_ssh_resource_type(settings.FRACTAL_RUNNER_BACKEND):
-        logger_teardown.info(
-            "Close FractalSSH connections "
-            f"(current size: {app.state.fractal_ssh_list.size})."
-        )
+    if detach:
+        restore_signal_handlers(replaced_signal_handlers)
+        # Detach before closing SSH connections, that runners may be using
+        try:
+            await detach_after_shutdown(
+                logger_name="fractal_server.lifespan",
+            )
+        except Exception as e:
+            logger_teardown.error(
+                "Something went wrong while detaching from running jobs, "
+                "which stay submitted. "
+                f"Original error: {e}"
+            )
 
-        app.state.fractal_ssh_list.close_all()
+    if is_ssh_resource_type(settings.FRACTAL_RUNNER_BACKEND):
+        active_jobs = get_active_jobs()
+        if detach and active_jobs:
+            # Closing them would make the runners fail the jobs
+            logger_teardown.info(
+                "Keep FractalSSH connections open, for the runners of jobs "
+                f"{sorted(active_jobs)} which did not detach yet."
+            )
+        else:
+            logger_teardown.info(
+                "Close FractalSSH connections "
+                f"(current size: {app.state.fractal_ssh_list.size})."
+            )
+            app.state.fractal_ssh_list.close_all()
 
     logger_teardown.info(
         f"Current worker with pid {os.getpid()} is shutting down. "
         f"Current jobs: {app.state.jobs=}"
     )
-    if (
+    if detach:
+        logger_teardown.info(
+            "Leave existing jobs submitted and their SLURM jobs running "
+            "(FRACTAL_SHUTDOWN_MODE: detach)"
+        )
+    elif (
         _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
         and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
     ):
@@ -197,6 +243,7 @@ def _endpoint_has_background_task(method: str, path: str) -> bool:
         or "/task/collect/pi" in path  # "/pip" and "/pixi"
         or "/task/collect/apptainer/" in path
         or ("/task-group/" in path and "core" not in path)
+        or "/admin/v2/resume/job/" in path
     )
     return has_background_task
 

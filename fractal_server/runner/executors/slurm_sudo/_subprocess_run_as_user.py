@@ -30,6 +30,8 @@ def _run_command_as_user(
     cmd: str,
     user: str | None = None,
     check: bool = False,
+    env: dict[str, str] | None = None,
+    umask: int = -1,
 ) -> subprocess.CompletedProcess:
     """
     Use `sudo -u` to impersonate another user and run a command
@@ -38,6 +40,8 @@ def _run_command_as_user(
         cmd: Command to be run
         user: User to be impersonated
         check: If `True`, check that `returncode=0` and fail otherwise.
+        env: If set, the environment of the command.
+        umask: If not `-1`, the umask of the command.
 
     Raises:
         RuntimeError: if `check=True` and returncode is non-zero.
@@ -55,6 +59,8 @@ def _run_command_as_user(
         shlex.split(new_cmd),
         capture_output=True,
         encoding="utf-8",
+        env=env,
+        umask=umask,
     )
     logger.debug(f"[_run_command_as_user] {res.returncode=}")
     logger.debug(f"[_run_command_as_user] {res.stdout=}")

@@ -11,6 +11,18 @@ from fractal_server.runner.config import JobRunnerConfigSLURM
 from fractal_server.runner.executors.slurm_common.base_slurm_runner import (
     BaseSlurmRunner,
 )
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    ExistingSlurmJob,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    parse_existing_slurm_jobs,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    sacct_list_command,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    squeue_list_command,
+)
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
     SlurmJob,
 )
@@ -31,6 +43,8 @@ class SlurmSSHRunner(BaseSlurmRunner):
     """
 
     fractal_ssh: FractalSSH
+    ssh_username: str
+    supports_resume: ClassVar[bool] = True
     # Schema of `resource.jobs_runner_config` (subclasses may extend it)
     shared_config_class: ClassVar[type[JobRunnerConfigSLURM]] = (
         JobRunnerConfigSLURM
@@ -58,6 +72,7 @@ class SlurmSSHRunner(BaseSlurmRunner):
         different SLURM jobs/tasks.
         """
         self.fractal_ssh = fractal_ssh
+        self.ssh_username = profile.username
         self.shared_config = self.shared_config_class(
             **resource.jobs_runner_config
         )
@@ -192,7 +207,11 @@ class SlurmSSHRunner(BaseSlurmRunner):
         return stdout
 
     def _send_many_job_inputs(
-        self, *, workdir_local: Path, workdir_remote: Path
+        self,
+        *,
+        workdir_local: Path,
+        workdir_remote: Path,
+        slurm_jobs: list[SlurmJob] | None = None,
     ) -> None:
         """
         Compress, transfer, and extract a local working directory onto a remote
@@ -202,6 +221,10 @@ class SlurmSSHRunner(BaseSlurmRunner):
         `workdir_local`, transfers it to the remote machine via the configured
         SSH connection, extracts it into `workdir_remote`, and removes the
         temporary archive from both local and remote filesystems.
+
+        When adopting (`adopt_since` set), the archive only includes the input
+        files of `slurm_jobs`, so that the remote files of adopted SLURM jobs
+        (which may still be running) are not overwritten.
         """
 
         logger.debug("[_send_many_job_inputs] START")
@@ -210,8 +233,21 @@ class SlurmSSHRunner(BaseSlurmRunner):
         tar_name = Path(tar_path_local).name
         tar_path_remote = workdir_remote.parent / tar_name
 
+        filelist_path = None
+        if self.adopt_since is not None and slurm_jobs is not None:
+            filelist_path = workdir_local.parent / (
+                f"{workdir_local.name}-inputs-filelist.txt"
+            )
+            filelist_path.write_text(
+                "".join(
+                    f"{name}\n"
+                    for name in self._input_file_names(
+                        workdir_local=workdir_local, slurm_jobs=slurm_jobs
+                    )
+                )
+            )
         tar_compression_cmd = get_tar_compression_cmd(
-            subfolder_path=workdir_local, filelist_path=None
+            subfolder_path=workdir_local, filelist_path=filelist_path
         )
         _, tar_extraction_cmd = get_tar_extraction_cmd(
             archive_path=tar_path_remote
@@ -247,8 +283,51 @@ class SlurmSSHRunner(BaseSlurmRunner):
         finally:
             Path(tar_path_local).unlink(missing_ok=True)
             logger.debug(f"[_send_many_job_inputs] {tar_path_local=} removed.")
+            if filelist_path is not None:
+                filelist_path.unlink(missing_ok=True)
 
         logger.debug("[_send_many_job_inputs] END.")
+
+    @staticmethod
+    def _input_file_names(
+        *, workdir_local: Path, slurm_jobs: list[SlurmJob]
+    ) -> list[str]:
+        """
+        Paths, relative to `workdir_local`, of the files that
+        `_prepare_single_slurm_job` wrote for `slurm_jobs`.
+        """
+        paths = []
+        for slurm_job in slurm_jobs:
+            paths.append(slurm_job.slurm_submission_script_local)
+            wrapper = Path(slurm_job.slurm_submission_wrapper_local)
+            if wrapper.exists():
+                paths.append(wrapper)
+            for task in slurm_job.tasks:
+                paths.append(task.input_file_local)
+                paths.append(task.task_files.args_file_local)
+        return [
+            Path(path).relative_to(workdir_local).as_posix() for path in paths
+        ]
+
+    @override
+    def _list_existing_slurm_jobs(
+        self, *, since: int
+    ) -> list[ExistingSlurmJob]:
+        """
+        SLURM jobs of this Fractal job, from `sacct` (also jobs that left the
+        queue) and `squeue` (current state), both run over SSH.
+        """
+        sacct_stdout = self._run_remote_cmd(
+            sacct_list_command(user=self.ssh_username, since=since)
+        )
+        squeue_stdout = self._run_remote_cmd(
+            squeue_list_command(user=self.ssh_username)
+        )
+        return parse_existing_slurm_jobs(
+            sacct_stdout=sacct_stdout,
+            squeue_stdout=squeue_stdout,
+            job_root=self.root_dir_remote.as_posix(),
+        )
 
     @override
     def run_squeue(self: Self, *, job_ids: list[str]) -> str:

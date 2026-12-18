@@ -1,5 +1,7 @@
 import json
+import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,8 @@ from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.app.schemas.v2 import TaskType
 from fractal_server.logger import set_logger
 from fractal_server.runner.config import JobRunnerConfigSLURM
+from fractal_server.runner.detach import is_detach_requested
+from fractal_server.runner.exceptions import JobDetached
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.exceptions import TaskExecutionError
 from fractal_server.runner.executors.base_runner import BaseRunner
@@ -28,6 +32,7 @@ from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
     SlurmTask,
 )
+from fractal_server.runner.filenames import DETACH_FILENAME
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.runner.task_files import TaskFiles
 from fractal_server.runner.v2.db_tools import bulk_update_status_of_history_unit
@@ -84,6 +89,20 @@ class RemoteInputData(BaseModel):
     user_cache_dir: str
 
 
+def write_text_atomically(path: str, text: str) -> None:
+    """
+    Write a file so that readers see either its old or its new content
+    (same permissions as `open(path, "w")`).
+    """
+    tmp_path = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
+    try:
+        with open(tmp_path, "w") as f:
+            f.write(text)
+        os.replace(tmp_path, path)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
+
+
 def create_accounting_record_slurm(
     *,
     user_id: int,
@@ -110,9 +129,15 @@ class BaseSlurmRunner(BaseRunner):
     With `adopt_since` set (resume of an interrupted Fractal job), a batch
     whose SLURM job already exists is adopted instead of submitted again, see
     `_adopt`.
+
+    On a detach request of the process (app shutdown with
+    `FRACTAL_SHUTDOWN_MODE=detach`) or a detach file in the job folder, the
+    runner raises `JobDetached` and leaves its SLURM jobs running, see
+    `_raise_if_detached`.
     """
 
     shutdown_file: Path
+    detach_file: Path
     common_script_lines: list[str]
     user_cache_dir: str
     root_dir_local: Path
@@ -181,6 +206,7 @@ class BaseSlurmRunner(BaseRunner):
             raise RuntimeError(error_msg)
 
         self.shutdown_file = self.root_dir_local / SHUTDOWN_FILENAME
+        self.detach_file = self.root_dir_local / DETACH_FILENAME
         self.jobs = {}
 
     def __enter__(self) -> Self:
@@ -367,11 +393,16 @@ class BaseSlurmRunner(BaseRunner):
                 user_cache_dir=self.user_cache_dir,
             )
 
-            with open(task.input_file_local, "w") as f:
-                json.dump(input_data.model_dump(), f, indent=2)
-
-            with open(task.task_files.args_file_local, "w") as f:
-                json.dump(task.parameters, f, indent=2)
+            # Atomic, since the SLURM job of an adopted batch may read them
+            # (`slurm_sudo`) while they are written again
+            write_text_atomically(
+                task.input_file_local,
+                json.dumps(input_data.model_dump(), indent=2),
+            )
+            write_text_atomically(
+                task.task_files.args_file_local,
+                json.dumps(task.parameters, indent=2),
+            )
 
             logger.debug(
                 f"[_prepare_single_slurm_job] Written {task.input_file_local=}"
@@ -474,10 +505,17 @@ class BaseSlurmRunner(BaseRunner):
         return submit_command
 
     def _send_many_job_inputs(
-        self, *, workdir_local: Path, workdir_remote: Path
+        self,
+        *,
+        workdir_local: Path,
+        workdir_remote: Path,
+        slurm_jobs: list[SlurmJob] | None = None,
     ) -> None:
         """
         Placeholder method.
+
+        `slurm_jobs` are the SLURM jobs about to be submitted (adopted jobs
+        are not included).
 
         This method is intentionally left unimplemented in the base class.
         Subclasses must override it to provide the logic for transferring
@@ -523,10 +561,6 @@ class BaseSlurmRunner(BaseRunner):
         """
         List the SLURM jobs of this Fractal job (stdout path under
         `self.root_dir_remote`) started after `since`, finished or not.
-
-        NOTE: `SlurmSSHRunner._send_many_job_inputs` uploads the whole task
-        folder, change it before implementing this
-        method for `slurm_ssh`.
 
         Args:
             since: Unix timestamp.
@@ -754,6 +788,21 @@ class BaseSlurmRunner(BaseRunner):
     def is_shutdown(self) -> bool:
         return self.shutdown_file.exists()
 
+    def _raise_if_detached(self) -> None:
+        """
+        Raise `JobDetached` if this process was asked to detach or the detach
+        file exists, without cancelling SLURM jobs or updating the database.
+
+        Raises:
+            JobDetached:
+        """
+        if is_detach_requested() or self.detach_file.exists():
+            logger.info(
+                "[_raise_if_detached] Detach requested, leave SLURM jobs "
+                f"{self.job_ids} running."
+            )
+            raise JobDetached()
+
     @property
     def job_ids(self) -> list[str]:
         """
@@ -787,6 +836,7 @@ class BaseSlurmRunner(BaseRunner):
         )
 
         while time.perf_counter() < max_time:
+            self._raise_if_detached()
             if self.is_shutdown():
                 logger.info("[wait_and_check_shutdown] Shutdown file detected")
                 scancelled_job_ids = self.scancel_jobs()
@@ -844,6 +894,7 @@ class BaseSlurmRunner(BaseRunner):
             workdir_local = task_files.wftask_subfolder_local
             workdir_remote = task_files.wftask_subfolder_remote
 
+            self._raise_if_detached()
             if self.is_shutdown():
                 with next(get_sync_db()) as db:
                     update_history_unit_no_commit(
@@ -899,11 +950,12 @@ class BaseSlurmRunner(BaseRunner):
                 slurm_job=slurm_job,
                 slurm_config=config,
             )
-            self._send_many_job_inputs(
-                workdir_local=workdir_local,
-                workdir_remote=workdir_remote,
-            )
             if not self._adopt(slurm_job):
+                self._send_many_job_inputs(
+                    workdir_local=workdir_local,
+                    workdir_remote=workdir_remote,
+                    slurm_jobs=[slurm_job],
+                )
                 self._submit_single_sbatch(
                     submit_command=submit_command,
                     slurm_job=slurm_job,
@@ -969,6 +1021,8 @@ class BaseSlurmRunner(BaseRunner):
             return result, exception
 
         except Exception as e:
+            # E.g. SSH closed at shutdown: not a failure, if detaching
+            self._raise_if_detached()
             logger.error(
                 f"[submit] Unexpected exception. Original error: {str(e)}"
             )
@@ -1029,6 +1083,7 @@ class BaseSlurmRunner(BaseRunner):
 
         logger.debug(f"[multisubmit] START, {len(list_parameters)=}")
         try:
+            self._raise_if_detached()
             if self.is_shutdown():
                 if task_type == TaskType.PARALLEL:
                     with next(get_sync_db()) as db:
@@ -1122,21 +1177,33 @@ class BaseSlurmRunner(BaseRunner):
                         slurm_config=config,
                     )
                 )
-            self._send_many_job_inputs(
-                workdir_local=workdir_local,
-                workdir_remote=workdir_remote,
-            )
-            for slurm_job, submit_command in zip(
-                jobs_to_submit, submit_commands
-            ):
-                if not self._adopt(slurm_job):
-                    self._submit_single_sbatch(
-                        submit_command=submit_command,
-                        slurm_job=slurm_job,
-                    )
+            # Adopted jobs need no inputs to be sent (with `slurm_ssh`, it
+            # would overwrite their remote files)
+            jobs_and_commands = [
+                (slurm_job, submit_command)
+                for slurm_job, submit_command in zip(
+                    jobs_to_submit, submit_commands
+                )
+                if not self._adopt(slurm_job)
+            ]
+            if jobs_and_commands:
+                self._send_many_job_inputs(
+                    workdir_local=workdir_local,
+                    workdir_remote=workdir_remote,
+                    slurm_jobs=[
+                        slurm_job for slurm_job, _ in jobs_and_commands
+                    ],
+                )
+            for slurm_job, submit_command in jobs_and_commands:
+                self._submit_single_sbatch(
+                    submit_command=submit_command,
+                    slurm_job=slurm_job,
+                )
             logger.info(f"[multisubmit] END submission phase, {self.job_ids=}")
 
         except Exception as e:
+            # E.g. SSH closed at shutdown: not a failure, if detaching
+            self._raise_if_detached()
             logger.error(
                 "[multisubmit] Unexpected exception during submission."
                 f" Original error {str(e)}"
@@ -1180,6 +1247,7 @@ class BaseSlurmRunner(BaseRunner):
             try:
                 self._fetch_artifacts(finished_jobs)
             except Exception as e:
+                self._raise_if_detached()
                 logger.error(
                     "[multisubmit] Unexpected exception in "
                     "`_fetch_artifacts`. "
@@ -1210,6 +1278,7 @@ class BaseSlurmRunner(BaseRunner):
                                     was_job_scancelled=was_job_scancelled,
                                 )
                             except Exception as e:
+                                self._raise_if_detached()
                                 logger.error(
                                     "[multisubmit] Unexpected exception in "
                                     "`_postprocess_single_task`. "
