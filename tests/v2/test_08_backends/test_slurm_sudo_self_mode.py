@@ -3,6 +3,8 @@
 a cluster: `subprocess.run` is replaced by a fake that records commands.
 """
 
+import os
+import pwd
 import re
 import shlex
 import subprocess
@@ -27,13 +29,15 @@ from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (  # noqa
     SlurmJob,
 )
+from fractal_server.runner.executors.slurm_sudo.runner import SELF_MODE_UMASK
 from fractal_server.runner.executors.slurm_sudo.runner import SlurmSudoRunner
-from fractal_server.runner.executors.slurm_sudo.runner import _get_current_user
+from fractal_server.runner.executors.slurm_sudo.runner import _is_current_user
 from fractal_server.string_tools import validate_cmd
 from tests.fixtures_computational_settings import SLURM_CONFIG
 
 SUDO_PREFIX = ["sudo", "--set-home", "--non-interactive", "-u"]
 OTHER_USER = "some-other-user"
+CURRENT_USER = pwd.getpwuid(os.geteuid()).pw_name
 
 
 def _strip_sudo(args: list[str]) -> list[str]:
@@ -49,9 +53,11 @@ class FakeSubprocessRun:
 
     def __init__(self):
         self.calls: list[list[str]] = []
+        self.kwargs: list[dict] = []
 
     def __call__(self, args, **kwargs) -> subprocess.CompletedProcess:
         self.calls.append(args)
+        self.kwargs.append(kwargs)
         cmd = _strip_sudo(args)
         stdout = ""
         match cmd[0]:
@@ -133,14 +139,16 @@ def _exercise_runner(runner: SlurmSudoRunner, tmp_path: Path) -> None:
     runner.run_squeue(job_ids=["12345"])
 
 
-def test_get_current_user():
-    import getpass
-
-    assert _get_current_user() == getpass.getuser()
+def test_is_current_user():
+    assert _is_current_user(CURRENT_USER)
+    assert not _is_current_user("root")
+    assert not _is_current_user("no-such-user-for-fractal")
+    assert not _is_current_user("")
+    assert not _is_current_user(None)
 
 
 def test_self_mode(tmp_path: Path, fake_run: FakeSubprocessRun):
-    runner = _runner(tmp_path, username=_get_current_user())
+    runner = _runner(tmp_path, username=CURRENT_USER)
     assert runner.self_mode
     assert runner._sudo_user is None
     _exercise_runner(runner, tmp_path)
@@ -151,6 +159,34 @@ def test_self_mode(tmp_path: Path, fake_run: FakeSubprocessRun):
     )
     for name in ("mkdir", "sbatch", "cat", "scancel", "squeue"):
         assert fake_run.commands(name), name
+
+
+def test_self_mode_environment(
+    tmp_path: Path, fake_run: FakeSubprocessRun, monkeypatch
+):
+    """
+    In self mode, commands get a clean environment (as with `sudo`), since
+    `sbatch` exports it to SLURM jobs, and a fixed umask.
+    """
+    monkeypatch.setenv("SLURM_JOB_ID", "999")
+    monkeypatch.setenv("SLURM_MEM_PER_CPU", "1000")
+    monkeypatch.setenv("SBATCH_PARTITION", "other")
+    monkeypatch.setenv("JWT_SECRET_KEY", "secret")
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    monkeypatch.setenv("HOME", "/somewhere/else")
+    runner = _runner(tmp_path, username=CURRENT_USER)
+    _exercise_runner(runner, tmp_path)
+    user = pwd.getpwuid(os.geteuid())
+    assert len(fake_run.kwargs) == len(fake_run.calls) > 0
+    for kwargs in fake_run.kwargs:
+        env = kwargs["env"]
+        assert env["PATH"] == os.environ["PATH"]
+        assert env["HOME"] == user.pw_dir
+        assert env["USER"] == env["LOGNAME"] == user.pw_name
+        assert env["LC_ALL"] == "C.UTF-8"
+        assert not any(key.startswith(("SLURM_", "SBATCH_")) for key in env)
+        assert "JWT_SECRET_KEY" not in env
+        assert kwargs["umask"] == SELF_MODE_UMASK == 0o022
 
 
 def test_sudo_mode(tmp_path: Path, fake_run: FakeSubprocessRun):
@@ -168,13 +204,17 @@ def test_sudo_mode(tmp_path: Path, fake_run: FakeSubprocessRun):
     # `squeue` runs as the user who runs fractal-server
     (squeue,) = fake_run.commands("squeue")
     assert squeue[0] == "squeue"
+    # The environment is left to `sudo`
+    for kwargs in fake_run.kwargs:
+        assert kwargs.get("env") is None
+        assert kwargs.get("umask", -1) == -1
 
 
 def test_self_mode_failing_command(tmp_path: Path, monkeypatch):
     """
     In self mode, a failing command still raises.
     """
-    runner = _runner(tmp_path, username=_get_current_user())
+    runner = _runner(tmp_path, username=CURRENT_USER)
 
     def _fail(args, **kwargs):
         return subprocess.CompletedProcess(
@@ -254,7 +294,7 @@ def test_list_commands():
 
 @pytest.mark.parametrize("self_mode", [True, False])
 def test_list_existing_slurm_jobs(tmp_path: Path, monkeypatch, self_mode):
-    username = _get_current_user() if self_mode else OTHER_USER
+    username = CURRENT_USER if self_mode else OTHER_USER
     job_root = (tmp_path / "user").as_posix()
     calls = []
 

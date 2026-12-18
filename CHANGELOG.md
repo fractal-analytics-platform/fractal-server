@@ -16,7 +16,7 @@
     * Hold a PostgreSQL advisory lock of each job while it runs, so that a resume never starts a second run of a job, also across workers and hosts; refuse stale resume plans.
     * Support resume for the `slurm_ssh` runner (`sacct` and `squeue` over SSH); when adopting, only send the input files of the SLURM jobs to submit.
     * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
-    * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (self mode).
+    * Run `slurm_sudo` commands without `sudo` when the SLURM user is the user who runs fractal-server (same UID, self mode), with a clean environment (no `SLURM_*` variables or secrets for `sbatch` to export) and umask `0022`.
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 

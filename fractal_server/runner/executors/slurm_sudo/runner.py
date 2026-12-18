@@ -41,6 +41,9 @@ logger = set_logger(__name__)
 
 def _subprocess_run_or_raise(
     full_command: str,
+    *,
+    env: dict[str, str] | None = None,
+    umask: int = -1,
 ) -> subprocess.CompletedProcess | None:
     try:
         output = subprocess.run(  # nosec
@@ -48,6 +51,8 @@ def _subprocess_run_or_raise(
             capture_output=True,
             check=True,
             encoding="utf-8",
+            env=env,
+            umask=umask,
         )
         return output
     except subprocess.CalledProcessError as e:
@@ -61,21 +66,52 @@ def _subprocess_run_or_raise(
         raise JobExecutionError(info=error_msg)
 
 
-def _get_current_user() -> str:
+# Environment of the commands in self mode, as `sudo` would reset it: in
+# particular, no `SLURM_*` variables (e.g. if fractal-server runs in a SLURM
+# job) and no secrets, since `sbatch` exports it to the SLURM jobs
+SELF_MODE_ENV_VARS = ("PATH", "SHELL", "LANG", "LANGUAGE", "TZ")
+SELF_MODE_ENV_PREFIXES = ("LC_",)
+# Umask of the commands in self mode (as the default of `sudo`), since the
+# one of the process may change (see `_mkdir_local_folder`)
+SELF_MODE_UMASK = 0o022
+
+
+def _is_current_user(username: str) -> bool:
     """
-    Name of the user running this process (from its effective UID).
+    Whether `username` is the user running this process (effective UID).
     """
-    return pwd.getpwuid(os.geteuid()).pw_name
+    if not username:
+        return False
+    try:
+        return pwd.getpwnam(username).pw_uid == os.geteuid()
+    except KeyError:
+        return False
+
+
+def _self_mode_env() -> dict[str, str]:
+    """
+    Environment of the commands in self mode: some variables of this
+    process, and the user ones (as with `sudo --set-home`).
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in SELF_MODE_ENV_VARS or key.startswith(SELF_MODE_ENV_PREFIXES)
+    }
+    user = pwd.getpwuid(os.geteuid())
+    env.update(HOME=user.pw_dir, USER=user.pw_name, LOGNAME=user.pw_name)
+    return env
 
 
 class SlurmSudoRunner(BaseSlurmRunner):
     """
     Runner implementation for a computational `slurm_sudo` resource.
 
-    Commands that must run as the SLURM user (`mkdir`, `sbatch`, `scancel`
-    and `cat`) go through `sudo -u`, unless the SLURM user is the user who
-    runs fractal-server ("self mode"): then they run directly, and no `sudo`
-    permission is needed.
+    Commands that must run as the SLURM user (`mkdir`, `sbatch`, `scancel`,
+    `cat`, `sacct` and `squeue`) go through `sudo -u`, unless the SLURM user
+    is the user who runs fractal-server ("self mode"): then they run
+    directly, and no `sudo` permission is needed, with a clean environment
+    and a fixed umask (see `SELF_MODE_ENV_VARS` and `SELF_MODE_UMASK`).
 
     Attributes:
         slurm_user: SLURM user, from `profile.username`.
@@ -109,7 +145,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
         """
 
         self.slurm_user = profile.username
-        self.self_mode = self.slurm_user == _get_current_user()
+        self.self_mode = _is_current_user(self.slurm_user)
         if self.self_mode:
             logger.info(
                 f"SLURM user '{self.slurm_user}' runs fractal-server, "
@@ -133,9 +169,22 @@ class SlurmSudoRunner(BaseSlurmRunner):
 
     @override
     def _mkdir_local_folder(self: Self, folder: str) -> None:
+        if self.self_mode:
+            # No need for other users to read it
+            Path(folder).mkdir(parents=True)
+            return
         original_umask = os.umask(0)
         Path(folder).mkdir(parents=True, mode=0o755)
         os.umask(original_umask)
+
+    @property
+    def _command_kwargs(self: Self) -> dict:
+        """
+        Environment and umask of the commands, in self mode.
+        """
+        if self.self_mode:
+            return dict(env=_self_mode_env(), umask=SELF_MODE_UMASK)
+        return {}
 
     @property
     def _sudo_user(self: Self) -> str | None:
@@ -147,7 +196,9 @@ class SlurmSudoRunner(BaseSlurmRunner):
     @override
     def _mkdir_remote_folder(self: Self, folder: str) -> None:
         if self.self_mode:
-            _run_command_as_user(cmd=f"mkdir -p {folder}", check=True)
+            _run_command_as_user(
+                cmd=f"mkdir -p {folder}", check=True, **self._command_kwargs
+            )
         else:
             _mkdir_as_user(folder=folder, user=self.slurm_user)
 
@@ -187,6 +238,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
                     cmd=f"cat {source}",
                     user=self._sudo_user,
                     check=True,
+                    **self._command_kwargs,
                 )
                 # Write local file
                 with open(target, "w") as f:
@@ -249,6 +301,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
             cmd=cmd,
             user=self._sudo_user,
             check=True,
+            **self._command_kwargs,
         )
         return res.stdout
 
@@ -266,7 +319,7 @@ class SlurmSudoRunner(BaseSlurmRunner):
             "squeue --noheader --format='%i %T' --states=all "
             f"--jobs {job_id_single_str}"
         )
-        res = _subprocess_run_or_raise(cmd)
+        res = _subprocess_run_or_raise(cmd, **self._command_kwargs)
         return res.stdout
 
     @override
