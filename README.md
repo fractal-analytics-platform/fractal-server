@@ -6,7 +6,7 @@
 |----------------------------------------------------------------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
 | fractal\_server/\_\_init\_\_.py                                              |        1 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/\_\_init\_\_.py                                          |        0 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/app/db/\_\_init\_\_.py                                       |       63 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/app/db/\_\_init\_\_.py                                       |       68 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/models/\_\_init\_\_.py                                   |        5 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/models/base.py                                           |       15 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/app/models/linkusergroup.py                                  |       12 |        0 |        0 |        0 |    100% |           |
@@ -113,9 +113,9 @@
 | fractal\_server/app/schemas/v2/workflow.py                                   |       38 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/workflow\_template.py                         |       20 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/app/schemas/v2/workflowtask.py                               |       74 |        0 |        6 |        0 |    100% |           |
-| fractal\_server/app/security/\_\_init\_\_.py                                 |      180 |        0 |       28 |        1 |     99% | 349-\>330 |
+| fractal\_server/app/security/\_\_init\_\_.py                                 |      181 |        0 |       26 |        1 |     99% |350-\>exit |
 | fractal\_server/app/security/self\_registration.py                           |       43 |        0 |        8 |        0 |    100% |           |
-| fractal\_server/app/shutdown.py                                              |       37 |        0 |       10 |        0 |    100% |           |
+| fractal\_server/app/shutdown.py                                              |       37 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/cli/\_\_init\_\_.py                                          |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/cli/\_\_main\_\_.py                                          |       35 |        8 |       18 |        8 |     70% |20, 22, 24, 32, 34, 40, 49, 51 |
 | fractal\_server/cli/\_aux\_sync\_core\_tasks.py                              |       22 |        0 |        0 |        0 |    100% |           |
@@ -143,7 +143,7 @@
 | fractal\_server/json\_utils.py                                               |       17 |        0 |        6 |        0 |    100% |           |
 | fractal\_server/logger/\_\_init\_\_.py                                       |       72 |        6 |       32 |        6 |     88% |110-\>113, 128, 148, 166-167, 198, 202 |
 | fractal\_server/logger/\_config\_file\_state.py                              |        1 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/main.py                                                      |      138 |        1 |       22 |        1 |     99% |       271 |
+| fractal\_server/main.py                                                      |      138 |        1 |       20 |        1 |     99% |       271 |
 | fractal\_server/migrations/naming\_convention.py                             |        1 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/\_\_init\_\_.py                                       |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/runner/components.py                                         |        2 |        0 |        0 |        0 |    100% |           |
@@ -248,7 +248,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **12616** |  **154** | **2158** |   **83** | **98%** |           |
+| **TOTAL**                                                                    | **12622** |  **154** | **2152** |   **83** | **98%** |           |
 
 
 ## Setup coverage badge
