@@ -62,7 +62,7 @@
 | fractal\_server/app/routes/api/v2/pre\_submission\_checks.py                 |       59 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/project.py                                 |       92 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/sharing.py                                 |       90 |        0 |       12 |        0 |    100% |           |
-| fractal\_server/app/routes/api/v2/submit.py                                  |      114 |        0 |       26 |        1 |     99% | 269-\>271 |
+| fractal\_server/app/routes/api/v2/submit.py                                  |      112 |        0 |       26 |        1 |     99% | 268-\>270 |
 | fractal\_server/app/routes/api/v2/task.py                                    |       84 |        0 |       16 |        0 |    100% |           |
 | fractal\_server/app/routes/api/v2/task\_collection.py                        |      146 |        2 |       32 |        1 |     98% |239-\>249, 277-278 |
 | fractal\_server/app/routes/api/v2/task\_collection\_apptainer.py             |       62 |        0 |        2 |        0 |    100% |           |
@@ -193,7 +193,7 @@
 | fractal\_server/runner/v2/db\_tools.py                                       |       65 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/runner/v2/deduplicate\_list.py                               |       15 |        0 |        4 |        0 |    100% |           |
 | fractal\_server/runner/v2/merge\_outputs.py                                  |       10 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/runner/v2/runner.py                                          |      213 |        2 |       46 |        3 |     98% |345, 394, 412-\>429 |
+| fractal\_server/runner/v2/runner.py                                          |      210 |        2 |       46 |        3 |     98% |345, 394, 412-\>429 |
 | fractal\_server/runner/v2/runner\_functions.py                               |      198 |       11 |       48 |        8 |     92% |142, 172, 202-\>205, 282, 367-372, 432-\>436, 484-485, 583-588 |
 | fractal\_server/runner/v2/submit\_workflow.py                                |      136 |        0 |       20 |        1 |     99% | 192-\>220 |
 | fractal\_server/runner/v2/task\_interface.py                                 |       39 |        0 |        4 |        0 |    100% |           |
@@ -248,7 +248,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **12622** |  **154** | **2152** |   **83** | **98%** |           |
+| **TOTAL**                                                                    | **12617** |  **154** | **2152** |   **83** | **98%** |           |
 
 
 ## Setup coverage badge
