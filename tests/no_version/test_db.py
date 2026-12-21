@@ -164,7 +164,7 @@ async def test_reusing_id(db):
     assert set(new_user_id_list).isdisjoint(set(user_id_list))
 
 
-async def test_session_methods_1(db_create_tables):
+async def test_session_methods_1(db_tables):
     """
     Test session getters to be used as FastAPI dependencies.
     """
@@ -177,7 +177,7 @@ async def test_session_methods_1(db_create_tables):
         assert user_or_none is None
 
 
-async def test_session_methods_2(db_create_tables):
+async def test_session_methods_2(db_tables):
     """
     Test session getters to be used directly as context managers.
     """
