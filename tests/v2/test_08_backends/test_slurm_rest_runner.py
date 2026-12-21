@@ -353,7 +353,7 @@ async def test_rest_adopt(
         .where(AccountingRecordSlurm.fractal_job_id == fractal_job_id_mock)
         .order_by(AccountingRecordSlurm.id)
     )
-    assert records.scalars().all() == [[int(slurm_job_id)], []]
+    assert records.scalars().all() == [[int(slurm_job_id)]]
 
 
 @pytest.mark.ssh
