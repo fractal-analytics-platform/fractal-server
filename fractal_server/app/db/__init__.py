@@ -38,7 +38,7 @@ class DB:
     """
 
     @classmethod
-    def set_async_db(cls) -> None:
+    def _set_async_db(cls) -> None:
         cls._engine_async = create_async_engine(**_get_engine_attrs())
         cls._async_session_maker = async_sessionmaker(
             cls._engine_async,
@@ -54,7 +54,7 @@ class DB:
         try:
             return cls._engine_async
         except AttributeError:
-            cls.set_async_db()
+            cls._set_async_db()
             return cls._engine_async
 
     @classmethod
@@ -71,7 +71,7 @@ class DB:
         try:
             return cls._async_session_maker()
         except AttributeError:
-            cls.set_async_db()
+            cls._set_async_db()
             return cls._async_session_maker()
 
     @classmethod
@@ -86,7 +86,7 @@ class DB:
             yield async_session
 
     @classmethod
-    def set_sync_db(cls) -> None:
+    def _set_sync_db(cls) -> None:
         cls._engine_sync = create_engine(**_get_engine_attrs())
         cls._sync_session_maker = sessionmaker(cls._engine_sync)
 
@@ -95,7 +95,7 @@ class DB:
         try:
             return cls._engine_sync
         except AttributeError:
-            cls.set_sync_db()
+            cls._set_sync_db()
             return cls._engine_sync
 
     @classmethod
@@ -112,7 +112,7 @@ class DB:
         try:
             return cls._sync_session_maker()
         except AttributeError:
-            cls.set_sync_db()
+            cls._set_sync_db()
             return cls._sync_session_maker()
 
     @classmethod
