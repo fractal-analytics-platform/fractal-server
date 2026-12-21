@@ -4,6 +4,8 @@ For `slurm_rest` resources, `SlurmRestRunner` (a subclass of `SlurmSSHRunner`) s
 
 `GET /api/v2/job/squeue/` also goes through `slurmrestd` (`GET /jobs`, with the user's token) and returns a table with the same columns as `squeue`; `scope=user` shows the jobs of the SLURM user (the SSO `sub`, not `Profile.username`).
 
+This runner supports resuming of job interrupted by a server stop, see [Resume of interrupted jobs](./resume.md).
+
 ## Configuration
 
 Set `FRACTAL_RUNNER_BACKEND=slurm_rest`. Resources and profiles have the same fields as `slurm_ssh` ones, plus `jobs_runner_config.rest` (see the `rest` field of [`JobRunnerConfigSLURMRest`](./runners.md#fractal_server.runner.config._slurm_rest.JobRunnerConfigSLURMRest)): the `slurmrestd` URL, the API version (`v0.0.40` to `v0.0.45`), and an optional CA bundle.
