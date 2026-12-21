@@ -33,6 +33,7 @@ from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
 from .syringe import Inject
+from .utils import get_server_start
 
 
 async def _check_submitted_jobs(logger_name: str) -> None:
@@ -111,6 +112,8 @@ async def lifespan(app: FastAPI):
     logger_name = "lifespan.startup"
     logger_startup = set_logger(logger_name=logger_name)
     logger_startup.info(f"START (fractal-server {__VERSION__})")
+    # Without gunicorn, the server start is set here, not at the first use
+    logger_startup.info(f"Server start: {get_server_start().isoformat()}")
     check_settings(logger_name=logger_name)
     settings = Inject(get_settings)
 

@@ -17,6 +17,7 @@ from fractal_server.main import _check_submitted_jobs
 from fractal_server.main import lifespan
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.ssh._fabric import FractalSSHList
+from fractal_server.utils import SERVER_START_ENV_VAR
 
 
 async def test_app_with_lifespan(
@@ -182,6 +183,15 @@ async def test_lifespan_slurm_ssh(override_settings_factory, db):
         assert len(app.state.jobs) == 0
         assert isinstance(app.state.fractal_ssh_list, FractalSSHList)
         assert app.state.fractal_ssh_list.size == 0
+
+
+async def test_lifespan_sets_server_start(monkeypatch, db):
+    # Set first, so that monkeypatch also restores it after the lifespan
+    monkeypatch.setenv(SERVER_START_ENV_VAR, "")
+    monkeypatch.delenv(SERVER_START_ENV_VAR)
+    async with lifespan(FastAPI()):
+        # Without gunicorn, at startup and not at the first use
+        assert SERVER_START_ENV_VAR in os.environ
 
 
 async def test_lifespan_resume_jobs_on_startup(
