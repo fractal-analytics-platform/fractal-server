@@ -21,16 +21,6 @@ from .aux_get_dataset_attrs import _get_dataset_attrs
 from .execute_tasks import execute_tasks_mod
 
 
-async def _find_last_history_unit(db: AsyncSession) -> HistoryUnit:
-    res = await db.execute(
-        select(HistoryUnit)
-        .join(HistoryRun, HistoryRun.id == HistoryUnit.history_run_id)
-        .order_by(HistoryRun.timestamp_started.desc())
-    )
-    last_history_unit = res.scalars().first()
-    return last_history_unit
-
-
 async def _find_last_history_run(db: AsyncSession) -> HistoryUnit:
     res = await db.execute(
         select(HistoryRun).order_by(HistoryRun.timestamp_started.desc())
