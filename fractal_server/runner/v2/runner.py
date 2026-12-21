@@ -512,8 +512,6 @@ def execute_tasks(
                 db=db,
             )
 
-            # One commit for all below, so a `submitted` run has no saved output
-
             # Write current dataset images into the database.
             db_dataset = db.get_one(DatasetV2, dataset.id)
             if ENRICH_IMAGES_WITH_STATUS:
@@ -541,9 +539,9 @@ def execute_tasks(
                 num_new_images=num_new_images,
             )
             db.add(record)
+            # No commit here update_status_of_history_run below commits all
 
             # Update `HistoryRun` entry, and raise an error if task failed
-            # (`update_status_of_history_run` commits all of the above at once)
             try:
                 first_exception = next(
                     value.exception
