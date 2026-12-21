@@ -587,7 +587,7 @@ oauth = [
 
 [[package]]
 name = "fractal-server"
-version = "2.29.1"
+version = "2.29.2"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
