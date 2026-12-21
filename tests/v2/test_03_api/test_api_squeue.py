@@ -76,7 +76,6 @@ async def test_run_squeue_error(
     _add_resource_profile_to_db(
         res=resource,
         prof=profile,
-        db_sync=db_sync,
     )
 
     async with MockCurrentUser(
