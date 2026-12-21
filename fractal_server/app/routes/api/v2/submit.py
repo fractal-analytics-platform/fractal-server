@@ -238,9 +238,9 @@ async def submit_job(
         **job_create.model_dump(),
     )
 
+    # Flush only: the job is committed together with its folders, below
     db.add(job)
-    await db.commit()
-    await db.refresh(job)
+    await db.flush()
 
     # Update TaskGroupV2.timestamp_last_used
     await db.execute(
@@ -248,7 +248,6 @@ async def submit_job(
         .where(TaskGroupV2.id.in_(used_task_group_ids))
         .values(timestamp_last_used=job.start_timestamp)
     )
-    await db.commit()
 
     # Define `cache_dir`
     cache_dir = Path(user.project_dirs[0], FRACTAL_CACHE_DIR)
@@ -270,8 +269,8 @@ async def submit_job(
             working_dir_user = Path(profile.jobs_remote_dir, yyyy_mm, dir_name)
     job.working_dir = working_dir.as_posix()
     job.working_dir_user = working_dir_user.as_posix()
-    await db.merge(job)
     await db.commit()
+    await db.refresh(job)
 
     background_tasks.add_task(
         submit_workflow,
