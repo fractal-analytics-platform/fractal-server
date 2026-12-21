@@ -261,7 +261,8 @@ async def test_submit_adopt(
     assert exception is None
     assert result == "100"
     assert runner.submitted == []
-    assert await _accounting_records(db, job_id) == [[100], []]
+    # No new row: the adopted job was already recorded
+    assert await _accounting_records(db, job_id) == [[100]]
 
 
 @pytest.mark.parametrize("record_written", [True, False])

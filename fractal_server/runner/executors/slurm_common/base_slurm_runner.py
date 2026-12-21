@@ -770,6 +770,18 @@ class BaseSlurmRunner(BaseRunner):
             if job_id not in self._recorded_job_ids
         ]
 
+    def _create_accounting_record(self, *, user_id: int) -> None:
+        slurm_job_ids = self.job_ids_int
+        # When adopting, all jobs may already be in the record (no empty row)
+        if self.adopt_since is not None and not slurm_job_ids:
+            return
+        create_accounting_record_slurm(
+            user_id=user_id,
+            slurm_job_ids=slurm_job_ids,
+            fractal_job_id=self.fractal_job_id,
+            resource_id=self.resource_id,
+        )
+
     def wait_and_check_shutdown(self) -> list[str]:
         """
         Wait at most `self.poll_interval`, while also checking for shutdown.
@@ -910,12 +922,7 @@ class BaseSlurmRunner(BaseRunner):
                 )
             logger.debug(f"[submit] END submission phase, {self.job_ids=}")
 
-            create_accounting_record_slurm(
-                user_id=user_id,
-                slurm_job_ids=self.job_ids_int,
-                fractal_job_id=self.fractal_job_id,
-                resource_id=self.resource_id,
-            )
+            self._create_accounting_record(user_id=user_id)
 
             # Retrieval phase
             logger.debug("[submit] START retrieval phase")
@@ -1158,12 +1165,7 @@ class BaseSlurmRunner(BaseRunner):
         finally:
             # Always create a `AccountingRecordSlurm` row, even if the SLURM
             # jobs have already been `scancel`-led - useful for accounting.
-            create_accounting_record_slurm(
-                user_id=user_id,
-                slurm_job_ids=self.job_ids_int,
-                fractal_job_id=self.fractal_job_id,
-                resource_id=self.resource_id,
-            )
+            self._create_accounting_record(user_id=user_id)
 
         # Retrieval phase
         logger.debug("[multisubmit] START retrieval phase")
