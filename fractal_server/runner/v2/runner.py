@@ -505,6 +505,13 @@ def execute_tasks(
             raise e
 
         with next(get_sync_db()) as db:
+            # Store the SLURM error first, as it rolls back on `DataError`
+            update_executor_error_log_safe(
+                job_id=job_id,
+                executor_error_log=runner.executor_error_log,
+                db=db,
+            )
+
             # Write current dataset images into the database.
             db_dataset = db.get_one(DatasetV2, dataset.id)
             if ENRICH_IMAGES_WITH_STATUS:
@@ -525,15 +532,6 @@ def execute_tasks(
                 )
             )
 
-            db.commit()
-
-            # Store the SLURM error in the job database
-            update_executor_error_log_safe(
-                job_id=job_id,
-                executor_error_log=runner.executor_error_log,
-                db=db,
-            )
-
             # Create accounting record
             record = AccountingRecord(
                 user_id=user_id,
@@ -541,7 +539,7 @@ def execute_tasks(
                 num_new_images=num_new_images,
             )
             db.add(record)
-            db.commit()
+            # No commit here update_status_of_history_run below commits all
 
             # Update `HistoryRun` entry, and raise an error if task failed
             try:
@@ -571,5 +569,4 @@ def execute_tasks(
                     status=HistoryUnitStatus.DONE,
                     db_sync=db,
                 )
-                db.commit()
                 logger.debug(f"END    {task_log_description}")

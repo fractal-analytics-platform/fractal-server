@@ -2,7 +2,12 @@ from concurrent.futures import Executor
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
+from fractal_server.app.models.v2 import AccountingRecord
+from fractal_server.app.models.v2 import DatasetV2
+from fractal_server.app.models.v2 import HistoryRun
+from fractal_server.app.schemas.v2 import HistoryUnitStatus
 from fractal_server.runner.exceptions import JobExecutionError
 from fractal_server.runner.executors.local.runner import LocalRunner
 
@@ -155,3 +160,64 @@ async def test_resource_does_not_accept_submissions(
                 job_id=job.id,
                 resource_id=resource.id,
             )
+
+
+async def test_task_end_single_commit(
+    db,
+    MockCurrentUser,
+    project_factory,
+    dataset_factory,
+    workflow_factory,
+    workflowtask_factory,
+    job_factory,
+    tmp_path: Path,
+    local_runner: Executor,
+    fractal_tasks_mock_db,
+    local_resource_profile_db,
+    monkeypatch,
+):
+    """
+    A failure before the end-of-task commit saves none of the task outputs.
+    """
+    resource, profile = local_resource_profile_db
+    async with MockCurrentUser(profile_id=profile.id) as user:
+        project = await project_factory(user)
+        dataset = await dataset_factory(
+            project_id=project.id, zarr_dir=(tmp_path / "zarr").as_posix()
+        )
+        workflow = await workflow_factory(project_id=project.id)
+        wftask = await workflowtask_factory(
+            workflow_id=workflow.id,
+            task_id=fractal_tasks_mock_db["dummy_insert_single_image"].id,
+        )
+        job = await job_factory(
+            project_id=project.id,
+            dataset_id=dataset.id,
+            workflow_id=workflow.id,
+            working_dir="/foo",
+        )
+
+    def _fail(**kwargs):
+        raise RuntimeError("Error before commit")
+
+    monkeypatch.setattr(
+        "fractal_server.runner.v2.runner.AccountingRecord", _fail
+    )
+    with pytest.raises(RuntimeError, match="Error before commit"):
+        execute_tasks_mod(
+            wf_task_list=[wftask],
+            dataset=dataset,
+            workflow_dir_local=tmp_path / "job",
+            runner=local_runner,
+            user_id=user.id,
+            job_id=job.id,
+            resource_id=resource.id,
+        )
+
+    db.expunge_all()
+    dataset = await db.get(DatasetV2, dataset.id)
+    assert dataset.images == []
+    history_run = (await db.execute(select(HistoryRun))).scalar_one()
+    assert history_run.status == HistoryUnitStatus.SUBMITTED
+    res = await db.execute(select(AccountingRecord))
+    assert res.scalars().all() == []
