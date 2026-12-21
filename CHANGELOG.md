@@ -1,6 +1,6 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.29.2 (unreleased)
+# 2.29.2
 
 * API:
     * Create a job together with its working directories, in a single database commit (\#3538).
