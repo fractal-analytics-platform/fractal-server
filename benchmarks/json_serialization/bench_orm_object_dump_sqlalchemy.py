@@ -22,7 +22,7 @@ def profile(fn, *args, **kwargs):
 
 
 if __name__ == "__main__":
-    DB.set_sync_db()
+    DB._set_sync_db()
     engine = DB.engine_sync()
     metadata = Base.metadata
     metadata.create_all(engine)

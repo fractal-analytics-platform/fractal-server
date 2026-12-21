@@ -12,6 +12,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fractal_server.app.db import DB
+from fractal_server.app.models import Base
 from fractal_server.app.models import LinkUserGroup
 from fractal_server.app.models import Profile
 from fractal_server.app.models import Resource
@@ -129,46 +131,49 @@ def override_oauth_settings_factory():
 
 
 @pytest.fixture(scope="function")
-async def db_create_tables():
-    from fractal_server.app.db import DB
-    from fractal_server.app.models.base import Base
+async def db_engines():
+    """
+    Setup engines and then dispose of them
 
-    # Calling both set_sync_db and set_async_db guarantees that a new pair of
-    # sync/async engines is created every time.
-    # This is needed for our Postgresql-based CI, due to the presence of Enums.
-    # See
-    # https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
-    # and
-    # https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache.
-    DB.set_sync_db()
-    DB.set_async_db()
+    Calling both the sync and async set methods guarantees that both engines
+    are created. This was needed for our Postgresql-based CI in the past, due to
+    the presence of Enums. See
+    https://github.com/fractal-analytics-platform/fractal-server/pull/934#issuecomment-1782842865
+    https://docs.sqlalchemy.org/en/14/dialects/postgresql.html#prepared-statement-cache
+    """
+    DB._set_sync_db()
+    DB._set_async_db()
 
     engine = DB.engine_sync()
     engine_async = DB.engine_async()
 
-    metadata = Base.metadata
-    metadata.create_all(engine)
+    yield (engine, engine_async)
 
-    yield
-
-    metadata.drop_all(engine)
     engine.dispose()
     await engine_async.dispose()
 
 
-@pytest.fixture
-async def db(db_create_tables):
-    from fractal_server.app.db import get_async_db
+@pytest.fixture(scope="function")
+async def db_tables(db_engines):
+    """
+    Create tables and then drop them.
+    """
+    engine, engine_async = db_engines
+    metadata = Base.metadata
+    metadata.create_all(engine)
+    yield
+    metadata.drop_all(engine)
 
-    async for session in get_async_db():
+
+@pytest.fixture
+async def db(db_tables):
+    async with DB.session_maker_async() as session:
         yield session
 
 
 @pytest.fixture
-async def db_sync(db_create_tables):
-    from fractal_server.app.db import get_sync_db
-
-    for session in get_sync_db():
+async def db_sync(db_tables):
+    with DB.session_maker_sync() as session:
         yield session
 
 
@@ -193,7 +198,7 @@ def register_routers(app):
 
 @pytest.fixture
 async def client(
-    app: FastAPI, register_routers, db
+    app: FastAPI, register_routers, db_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     async with (
         AsyncClient(
@@ -206,7 +211,7 @@ async def client(
 
 @pytest.fixture
 async def registered_client(  # FIXME maybe remove?
-    app: FastAPI, register_routers, db
+    app: FastAPI, register_routers, db_tables
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "test@test.com"
     PWD = "12345"
@@ -235,7 +240,7 @@ async def registered_client(  # FIXME maybe remove?
 
 @pytest.fixture
 async def registered_superuser_client(
-    app: FastAPI, register_routers, db, local_resource_profile_db
+    app: FastAPI, register_routers, db_tables, local_resource_profile_db
 ) -> AsyncGenerator[AsyncClient, Any]:
     EMAIL = "some-admin@example.org"
     PWD = "some-admin-password"

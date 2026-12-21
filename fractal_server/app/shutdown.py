@@ -2,7 +2,7 @@ import time
 
 from sqlalchemy import select
 
-from fractal_server.app.db import get_async_db
+from fractal_server.app.db import DB
 from fractal_server.app.models.v2 import JobV2
 from fractal_server.app.models.v2.job import JobStatusType
 from fractal_server.app.routes.aux._job import _write_shutdown_file
@@ -26,7 +26,7 @@ async def cleanup_after_shutdown(*, jobs: list[int], logger_name: str) -> None:
         .where(JobV2.status == JobStatusType.SUBMITTED)
     )
 
-    async for session in get_async_db():
+    async with DB.session_maker_async() as session:
         # Write shutdown file for all jobs
         job_objects = (await session.execute(stm_objects)).scalars().all()
         for job in job_objects:

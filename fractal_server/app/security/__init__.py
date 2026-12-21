@@ -31,6 +31,7 @@ from sqlalchemy import func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fractal_server.app.db import DB
 from fractal_server.app.db import get_async_db
 from fractal_server.app.db import get_sync_db
 from fractal_server.app.models import LinkUserGroup
@@ -327,7 +328,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[UserOAuth, int]):
         logger.info(
             f"New-user registration completed ({user.id=}, {user.email=})."
         )
-        async for db in get_async_db():
+        async with DB.session_maker_async() as db:
             # Note: if `FRACTAL_DEFAULT_GROUP_NAME=None`, this query will
             # result into `None`
             settings = Inject(get_settings)

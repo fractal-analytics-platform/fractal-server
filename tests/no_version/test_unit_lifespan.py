@@ -95,7 +95,7 @@ async def test_app_with_lifespan(
 async def test_lifespan_shutdown_empty_jobs_list(
     override_settings_factory,
     caplog,
-    db,
+    db_tables,
 ):
     override_settings_factory(FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_SUDO)
     caplog.set_level(logging.INFO)
@@ -139,7 +139,7 @@ async def test_lifespan_shutdown_raise_error(
     override_settings_factory,
     monkeypatch,
     caplog,
-    db,
+    db_tables,
 ):
     # Mock set_logger to set propagate=True
     from fractal_server.logger import set_logger
@@ -228,7 +228,17 @@ async def test_check_submitted_jobs(
     assert "There are 1 submitted job(s) at startup." in caplog.text
 
 
-async def test_check_submitted_jobs_no_db(caplog):
+async def test_check_submitted_jobs_no_db(db_engines, caplog):
+    """
+    NOTE: Without `db_engines`, we would hit an unraisable exception related to
+    ```
+    ResourceWarning: <psycopg.AsyncConnection object at 0x754a0ef0ee40>
+    was deleted while still open. Please use 'with' or '.close()' to close the
+    connection properly.
+    Exception ignored while calling deallocator
+    <function BaseConnection.__del__ at 0x743474d99dd0>: None
+    ```
+    """
     await _check_submitted_jobs(logger_name="test")
     assert "Unexpected error" in caplog.text
     assert "psycopg.errors.UndefinedTable" in caplog.text
