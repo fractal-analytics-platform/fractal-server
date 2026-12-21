@@ -1,6 +1,6 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
-# 2.29.1 (unreleased)
+# 2.29.1
 
 * Database:
     * Adapt `DB` class so that it also exposes get-session context managers (\#3545).
