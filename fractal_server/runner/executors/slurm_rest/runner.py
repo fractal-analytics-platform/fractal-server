@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import time
 from pathlib import Path
@@ -265,9 +266,9 @@ class SlurmRestRunner(SlurmSSHRunner):
         found = {}
 
         def _add(job: dict, state: list[str], stdout: str | None) -> None:
-            parsed = parse_stdout_path(stdout, job_root)
+            slurm_job_id = str(job["job_id"])
+            parsed = parse_stdout_path(stdout, job_root, slurm_job_id)
             if parsed is not None:
-                slurm_job_id = str(job["job_id"])
                 found[slurm_job_id] = ExistingSlurmJob(
                     slurm_job_id=slurm_job_id,
                     state=squeue_state(state),
@@ -277,6 +278,18 @@ class SlurmRestRunner(SlurmSSHRunner):
 
         for job in self.rest_client.list_accounting_jobs(start_time=since):
             _add(job, job["state"]["current"], job.get("stdout"))
+        # Only needed for v0.0.40, whose accounting jobs have no `stdout`
+        if self.rest_client.api_version == "v0.0.40":
+            stdout_files = self.fractal_ssh.run_command(
+                cmd=(
+                    f"find {shlex.quote(job_root)} -mindepth 2 -maxdepth 2 "
+                    "-name '*-slurm-*.out'"
+                )
+            ).splitlines()
+            for stdout in stdout_files:
+                match = re.fullmatch(r".*-slurm-(\d+)\.out", stdout)
+                if match is not None:
+                    _add(dict(job_id=match.group(1)), [], stdout)
         # Last, so that the current state wins
         for job in self.rest_client.list_jobs():
             _add(job, job["job_state"], job.get("standard_output"))

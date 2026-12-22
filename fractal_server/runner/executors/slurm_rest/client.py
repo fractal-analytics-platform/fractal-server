@@ -110,6 +110,7 @@ class SlurmRestClient:
                 f"(supported: {list(SUPPORTED_API_VERSIONS)})."
             )
         root_url = base_url.rstrip("/")
+        self.api_version = api_version
         self.base_url = f"{root_url}/slurm/{api_version}"
         self.slurmdb_url = f"{root_url}/slurmdb/{api_version}"
         self.username = username

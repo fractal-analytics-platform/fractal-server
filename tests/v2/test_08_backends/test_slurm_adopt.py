@@ -146,13 +146,15 @@ async def _runner_kwargs(db, tmp_path: Path, job_id: int) -> dict:
         ("/job/1_task/non_par-slurm-%j.out", ("1_task", "non_par")),
         (None, None),
         ("/other/1_task/non_par-slurm-%j.out", None),
-        ("/job/1_task/non_par-slurm-123.out", None),
+        # `%j` expanded (API <= v0.0.42)
+        ("/job/1_task/non_par-slurm-123.out", ("1_task", "non_par")),
+        ("/job/1_task/non_par-slurm-124.out", None),
         ("/job/non_par-slurm-%j.out", None),
         ("/job/1_task/sub/non_par-slurm-%j.out", None),
     ],
 )
 def test_parse_stdout_path(stdout, expected):
-    assert parse_stdout_path(stdout, "/job/") == expected
+    assert parse_stdout_path(stdout, "/job/", "123") == expected
 
 
 def test_adopt(tmp_path: Path, db):

@@ -127,9 +127,15 @@ def test_run_squeue_missing_jobs_are_finished():
 
 
 class _FakeListClient:
-    def __init__(self, accounting_jobs: list[dict], jobs: list[dict]):
+    def __init__(
+        self,
+        accounting_jobs: list[dict],
+        jobs: list[dict],
+        api_version: str = "v0.0.44",
+    ):
         self.accounting_jobs = accounting_jobs
         self.jobs = jobs
+        self.api_version = api_version
         self.start_times = []
 
     def list_accounting_jobs(self, *, start_time: int) -> list[dict]:
@@ -176,11 +182,13 @@ def test_list_existing_slurm_jobs(tmp_path):
                 job_state=["COMPLETED", "COMPLETING"],
                 standard_output=_stdout("1_task", "par-000001"),
             ),
-            # Just submitted, not yet in accounting
+            # Not yet in accounting; `%j` expanded (API <= v0.0.42)
             dict(
                 job_id=4,
                 job_state=["PENDING"],
-                standard_output=_stdout("1_task", "non_par"),
+                standard_output=(
+                    root / "1_task" / "non_par-slurm-4.out"
+                ).as_posix(),
             ),
             dict(job_id=5, job_state=["RUNNING"], standard_output=None),
         ],
@@ -196,6 +204,46 @@ def test_list_existing_slurm_jobs(tmp_path):
         ("1", "COMPLETED", "1_task", "par-000000"),
         ("2", "COMPLETING", "1_task", "par-000001"),
         ("4", "PENDING", "1_task", "non_par"),
+    ]
+
+
+def test_list_existing_slurm_jobs_v0_0_40(tmp_path):
+    """
+    With API v0.0.40 (no `stdout` in accounting), jobs that finished more
+    than `MinJobAge` ago are found by their stdout file.
+    """
+    root = tmp_path / "user"
+    client = _FakeListClient(
+        accounting_jobs=[
+            dict(job_id=1, state=dict(current=["COMPLETED"])),
+            dict(job_id=2, state=dict(current=["RUNNING"])),
+        ],
+        jobs=[
+            dict(
+                job_id=2,
+                job_state=["RUNNING"],
+                standard_output=f"{root}/1_task/par-000001-slurm-2.out",
+            ),
+        ],
+        api_version="v0.0.40",
+    )
+    runner = _runner_with_client(client)
+    runner.root_dir_remote = root
+    runner.fractal_ssh = MagicMock()
+    runner.fractal_ssh.run_command.return_value = (
+        f"{root}/1_task/par-000000-slurm-1.out\n"
+        f"{root}/1_task/par-000001-slurm-2.out\n"
+        # Not written by a SLURM job
+        f"{root}/1_task/par-000002-slurm-x.out\n"
+    )
+    found = runner._list_existing_slurm_jobs(since=100)
+    assert "find" in runner.fractal_ssh.run_command.call_args.kwargs["cmd"]
+    assert [
+        (job.slurm_job_id, job.state, job.subfolder, job.prefix)
+        for job in found
+    ] == [
+        ("1", "UNKNOWN", "1_task", "par-000000"),
+        ("2", "RUNNING", "1_task", "par-000001"),
     ]
 
 
