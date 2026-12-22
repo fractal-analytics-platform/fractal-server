@@ -16,6 +16,7 @@ from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
 from fractal_server.runner.executors.slurm_rest.token import SlurmTokenError
 from fractal_server.runner.v2.submit_workflow import _get_process_workflow
 from fractal_server.ssh._fabric import FractalSSHCommandError
+from fractal_server.string_tools import validate_cmd
 
 
 def test_slurm_rest_resource_schema(slurm_ssh_resource_profile_fake_objects):
@@ -237,7 +238,9 @@ def test_list_existing_slurm_jobs_v0_0_40(tmp_path):
         f"{root}/1_task/par-000002-slurm-x.out\n"
     )
     found = runner._list_existing_slurm_jobs(since=100)
-    assert "find" in runner.fractal_ssh.run_command.call_args.kwargs["cmd"]
+    kwargs = runner.fractal_ssh.run_command.call_args.kwargs
+    # Same check as in `FractalSSH.run_command`
+    validate_cmd(kwargs["cmd"], allow_char=kwargs["allow_char"])
     assert [
         (job.slurm_job_id, job.state, job.subfolder, job.prefix)
         for job in found

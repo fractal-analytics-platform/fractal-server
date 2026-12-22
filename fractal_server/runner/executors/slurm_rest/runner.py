@@ -284,7 +284,8 @@ class SlurmRestRunner(SlurmSSHRunner):
                 cmd=(
                     f"find {shlex.quote(job_root)} -mindepth 2 -maxdepth 2 "
                     "-name '*-slurm-*.out'"
-                )
+                ),
+                allow_char="*",
             ).splitlines()
             for stdout in stdout_files:
                 match = re.fullmatch(r".*-slurm-(\d+)\.out", stdout)
