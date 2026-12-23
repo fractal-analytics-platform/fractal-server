@@ -16,6 +16,7 @@ from fractal_server.runner.executors.slurm_rest.runner import SlurmRestRunner
 from fractal_server.runner.executors.slurm_rest.token import SlurmTokenError
 from fractal_server.runner.v2.submit_workflow import _get_process_workflow
 from fractal_server.ssh._fabric import FractalSSHCommandError
+from fractal_server.string_tools import validate_cmd
 
 
 def test_slurm_rest_resource_schema(slurm_ssh_resource_profile_fake_objects):
@@ -124,6 +125,129 @@ def test_run_squeue_missing_jobs_are_finished():
     )
     assert runner.run_squeue(job_ids=["1", "2"]) == "1 RUNNING"
     assert runner._get_finished_jobs(job_ids=["1", "2"]) == {"2"}
+
+
+class _FakeListClient:
+    def __init__(
+        self,
+        accounting_jobs: list[dict],
+        jobs: list[dict],
+        api_version: str = "v0.0.44",
+    ):
+        self.accounting_jobs = accounting_jobs
+        self.jobs = jobs
+        self.api_version = api_version
+        self.start_times = []
+
+    def list_accounting_jobs(self, *, start_time: int) -> list[dict]:
+        self.start_times.append(start_time)
+        return self.accounting_jobs
+
+    def list_jobs(self) -> list[dict]:
+        return self.jobs
+
+
+def test_list_existing_slurm_jobs(tmp_path):
+    """
+    SLURM jobs of the Fractal job come from `/slurmdb/jobs` and `/jobs`
+    (whose current state wins), identified by their stdout path.
+    """
+    root = tmp_path / "user"
+
+    def _stdout(subfolder: str, prefix: str) -> str:
+        return (root / subfolder / f"{prefix}-slurm-%j.out").as_posix()
+
+    client = _FakeListClient(
+        accounting_jobs=[
+            # Finished more than `MinJobAge` ago: only in accounting
+            dict(
+                job_id=1,
+                state=dict(current=["COMPLETED"]),
+                stdout=_stdout("1_task", "par-000000"),
+            ),
+            dict(
+                job_id=2,
+                state=dict(current=["RUNNING"]),
+                stdout=_stdout("1_task", "par-000001"),
+            ),
+            # Another Fractal job
+            dict(
+                job_id=3,
+                state=dict(current=["RUNNING"]),
+                stdout="/other/1_task/par-000000-slurm-%j.out",
+            ),
+        ],
+        jobs=[
+            dict(
+                job_id=2,
+                job_state=["COMPLETED", "COMPLETING"],
+                standard_output=_stdout("1_task", "par-000001"),
+            ),
+            # Not yet in accounting; `%j` expanded (API <= v0.0.42)
+            dict(
+                job_id=4,
+                job_state=["PENDING"],
+                standard_output=(
+                    root / "1_task" / "non_par-slurm-4.out"
+                ).as_posix(),
+            ),
+            dict(job_id=5, job_state=["RUNNING"], standard_output=None),
+        ],
+    )
+    runner = _runner_with_client(client)
+    runner.root_dir_remote = root
+    found = runner._list_existing_slurm_jobs(since=100)
+    assert client.start_times == [100]
+    assert [
+        (job.slurm_job_id, job.state, job.subfolder, job.prefix)
+        for job in found
+    ] == [
+        ("1", "COMPLETED", "1_task", "par-000000"),
+        ("2", "COMPLETING", "1_task", "par-000001"),
+        ("4", "PENDING", "1_task", "non_par"),
+    ]
+
+
+def test_list_existing_slurm_jobs_v0_0_40(tmp_path):
+    """
+    With API v0.0.40 (no `stdout` in accounting), jobs that finished more
+    than `MinJobAge` ago are found by their stdout file.
+    """
+    root = tmp_path / "user"
+    client = _FakeListClient(
+        accounting_jobs=[
+            dict(job_id=1, state=dict(current=["COMPLETED"])),
+            dict(job_id=2, state=dict(current=["RUNNING"])),
+        ],
+        jobs=[
+            dict(
+                job_id=2,
+                job_state=["RUNNING"],
+                standard_output=f"{root}/1_task/par-000001-slurm-2.out",
+            ),
+        ],
+        api_version="v0.0.40",
+    )
+    runner = _runner_with_client(client)
+    runner.root_dir_remote = root
+    runner.fractal_ssh = MagicMock()
+    runner.fractal_ssh.run_command.return_value = (
+        f"{root}/1_task/par-000000-slurm-1.out\n"
+        f"{root}/1_task/par-000001-slurm-2.out\n"
+        # Not written by a SLURM job
+        f"{root}/1_task/par-000002-slurm-x.out\n"
+    )
+    found = runner._list_existing_slurm_jobs(since=100)
+    kwargs = runner.fractal_ssh.run_command.call_args.kwargs
+    # Same check as in `FractalSSH.run_command`
+    validate_cmd(kwargs["cmd"], allow_char=kwargs["allow_char"])
+    assert [
+        (job.slurm_job_id, job.state, job.subfolder, job.prefix)
+        for job in found
+    ] == [
+        ("1", "UNKNOWN", "1_task", "par-000000"),
+        ("2", "RUNNING", "1_task", "par-000001"),
+    ]
 
 
 def test_run_squeue_logs_once(monkeypatch):

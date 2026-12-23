@@ -8,6 +8,7 @@ from typing import Self
 
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from sqlalchemy import select
 
 from fractal_server import __VERSION__
 from fractal_server.app.db import get_sync_db
@@ -35,6 +36,7 @@ from fractal_server.types import JSONType
 
 from ._batching import _verify_batch_sizes
 from ._job_states import STATES_FINISHED
+from .existing_slurm_jobs import ExistingSlurmJob
 from .slurm_config import SlurmConfig
 
 SHUTDOWN_ERROR_MESSAGE = "Failed due to job-execution shutdown."
@@ -104,6 +106,10 @@ def create_accounting_record_slurm(
 class BaseSlurmRunner(BaseRunner):
     """
     Base class for SLURM runners.
+
+    With `adopt_since` set (resume of an interrupted Fractal job), a batch
+    whose SLURM job already exists is adopted instead of submitted again, see
+    `_adopt`.
     """
 
     shutdown_file: Path
@@ -118,6 +124,13 @@ class BaseSlurmRunner(BaseRunner):
     slurm_runner_type: Literal["ssh", "sudo"]
     slurm_account: str | None = None
     shared_config: JobRunnerConfigSLURM
+    adopt_since: int | None = None
+    # By `(subfolder, prefix)`, with the script each job was submitted with
+    _existing_jobs: (
+        dict[tuple[str, str], tuple[ExistingSlurmJob, str | None]] | None
+    ) = None
+    # SLURM jobs already in `AccountingRecordSlurm` for this Fractal job
+    _recorded_job_ids: set[str]
 
     def __init__(
         self,
@@ -132,6 +145,7 @@ class BaseSlurmRunner(BaseRunner):
         slurm_account: str | None = None,
         fractal_job_id: int,
         resource_id: int,
+        adopt_since: int | None = None,
     ) -> None:
         self.slurm_runner_type = slurm_runner_type
         self.root_dir_local = root_dir_local
@@ -143,6 +157,8 @@ class BaseSlurmRunner(BaseRunner):
         self.slurm_account = slurm_account
         self.fractal_job_id = fractal_job_id
         self.resource_id = resource_id
+        self.adopt_since = adopt_since
+        self._recorded_job_ids = set()
 
         self.poll_interval = poll_interval
         self.poll_interval_internal = self.poll_interval / 10.0
@@ -501,6 +517,97 @@ class BaseSlurmRunner(BaseRunner):
         )
         logger.debug("[_submit_single_sbatch] END")
 
+    def _list_existing_slurm_jobs(
+        self, *, since: int
+    ) -> list[ExistingSlurmJob]:
+        """
+        List the SLURM jobs of this Fractal job (stdout path under
+        `self.root_dir_remote`) started after `since`, finished or not.
+
+        NOTE: `SlurmSSHRunner._send_many_job_inputs` uploads the whole task
+        folder, change it before implementing this
+        method for `slurm_ssh`.
+
+        Args:
+            since: Unix timestamp.
+        """
+        raise NotImplementedError("Implement in child class.")
+
+    def _load_existing_jobs(self) -> None:
+        """
+        If `adopt_since` is set, find the existing SLURM jobs and the script
+        each one was submitted with, once, before the first submission (which
+        overwrites the scripts). Also read which SLURM jobs the interrupted run
+        already recorded in `AccountingRecordSlurm`.
+        """
+        if self.adopt_since is None or self._existing_jobs is not None:
+            return
+        found = self._list_existing_slurm_jobs(since=self.adopt_since)
+        self._existing_jobs = {}
+        # By job ID, so that the latest job of a batch wins
+        for job in sorted(found, key=lambda job: int(job.slurm_job_id)):
+            script_path = (
+                self.root_dir_local
+                / job.subfolder
+                / f"{job.prefix}-slurm-submit.sh"
+            )
+            script = script_path.read_text() if script_path.exists() else None
+            self._existing_jobs[(job.subfolder, job.prefix)] = (job, script)
+        # Not all adopted jobs are recorded: the run may crash while submitting
+        with next(get_sync_db()) as db:
+            recorded = db.execute(
+                select(AccountingRecordSlurm.slurm_job_ids).where(
+                    AccountingRecordSlurm.fractal_job_id == self.fractal_job_id
+                )
+            ).scalars()
+            self._recorded_job_ids = {
+                str(job_id) for job_ids in recorded for job_id in job_ids or []
+            }
+        logger.info(
+            f"[_load_existing_jobs] Found {len(self._existing_jobs)} "
+            "existing SLURM jobs."
+        )
+
+    def _adopt(self, slurm_job: SlurmJob) -> bool:
+        """
+        Take over the existing SLURM job of the same batch (same subfolder and
+        prefix), if it was submitted with the same script.
+
+        NOTE: Must run after `_prepare_single_slurm_job` wrote the script of
+        `slurm_job`.
+
+        Returns:
+            Whether the existing job was adopted; if not, submit `slurm_job`.
+
+        Raises:
+            JobExecutionError:
+                If the existing job was submitted with a different script, or
+                its script is missing (only if the local job folder was
+                removed) the job may behave differently, so it is neither
+                adopted nor submitted again.
+        """
+        if self._existing_jobs is None:
+            return False
+        existing = self._existing_jobs.pop(
+            (slurm_job.workdir_remote.name, slurm_job.prefix), None
+        )
+        if existing is None:
+            return False
+        existing_job, previous_script = existing
+        script = Path(slurm_job.slurm_submission_script_local).read_text()
+        if script != previous_script:
+            raise JobExecutionError(
+                f"SLURM job {existing_job.slurm_job_id} cannot be adopted: "
+                "its submission script is missing or different."
+            )
+        logger.info(
+            f"[_adopt] Adopt SLURM job {existing_job.slurm_job_id} "
+            f"({existing_job.state})."
+        )
+        slurm_job.slurm_job_id = existing_job.slurm_job_id
+        self.jobs[slurm_job.slurm_job_id] = slurm_job
+        return True
+
     def _fetch_artifacts(
         self,
         finished_slurm_jobs: list[SlurmJob],
@@ -656,7 +763,24 @@ class BaseSlurmRunner(BaseRunner):
 
     @property
     def job_ids_int(self) -> list[int]:
-        return list(map(int, self.jobs.keys()))
+        # Adopted jobs may already be in the record of the interrupted run
+        return [
+            int(job_id)
+            for job_id in self.jobs.keys()
+            if job_id not in self._recorded_job_ids
+        ]
+
+    def _create_accounting_record(self, *, user_id: int) -> None:
+        slurm_job_ids = self.job_ids_int
+        # When adopting, all jobs may already be in the record (no empty row)
+        if self.adopt_since is not None and not slurm_job_ids:
+            return
+        create_accounting_record_slurm(
+            user_id=user_id,
+            slurm_job_ids=slurm_job_ids,
+            fractal_job_id=self.fractal_job_id,
+            resource_id=self.resource_id,
+        )
 
     def wait_and_check_shutdown(self) -> list[str]:
         """
@@ -750,10 +874,13 @@ class BaseSlurmRunner(BaseRunner):
                 parameters=parameters,
                 task_type=task_type,
             )
+            self._load_existing_jobs()
 
             # Create task subfolder
             logger.debug("[submit] Create local/remote folders - START")
-            self._mkdir_local_folder(folder=workdir_local.as_posix())
+            # When adopting, the folder of the interrupted task already exists
+            if self.adopt_since is None or not workdir_local.is_dir():
+                self._mkdir_local_folder(folder=workdir_local.as_posix())
             self._mkdir_remote_folder(folder=workdir_remote.as_posix())
             logger.debug("[submit] Create local/remote folders - END")
 
@@ -788,18 +915,14 @@ class BaseSlurmRunner(BaseRunner):
                 workdir_local=workdir_local,
                 workdir_remote=workdir_remote,
             )
-            self._submit_single_sbatch(
-                submit_command=submit_command,
-                slurm_job=slurm_job,
-            )
+            if not self._adopt(slurm_job):
+                self._submit_single_sbatch(
+                    submit_command=submit_command,
+                    slurm_job=slurm_job,
+                )
             logger.debug(f"[submit] END submission phase, {self.job_ids=}")
 
-            create_accounting_record_slurm(
-                user_id=user_id,
-                slurm_job_ids=self.job_ids_int,
-                fractal_job_id=self.fractal_job_id,
-                resource_id=self.resource_id,
-            )
+            self._create_accounting_record(user_id=user_id)
 
             # Retrieval phase
             logger.debug("[submit] START retrieval phase")
@@ -935,13 +1058,16 @@ class BaseSlurmRunner(BaseRunner):
                 list_task_files=list_task_files,
                 history_unit_ids=history_unit_ids,
             )
+            self._load_existing_jobs()
 
             workdir_local = list_task_files[0].wftask_subfolder_local
             workdir_remote = list_task_files[0].wftask_subfolder_remote
 
             # Create local&remote task subfolders
             if task_type == TaskType.PARALLEL:
-                self._mkdir_local_folder(workdir_local.as_posix())
+                # When adopting, the folder of the interrupted task exists
+                if self.adopt_since is None or not workdir_local.is_dir():
+                    self._mkdir_local_folder(workdir_local.as_posix())
                 self._mkdir_remote_folder(folder=workdir_remote.as_posix())
 
             # NOTE: chunking has already taken place in `get_slurm_config`,
@@ -1010,10 +1136,11 @@ class BaseSlurmRunner(BaseRunner):
             for slurm_job, submit_command in zip(
                 jobs_to_submit, submit_commands
             ):
-                self._submit_single_sbatch(
-                    submit_command=submit_command,
-                    slurm_job=slurm_job,
-                )
+                if not self._adopt(slurm_job):
+                    self._submit_single_sbatch(
+                        submit_command=submit_command,
+                        slurm_job=slurm_job,
+                    )
             logger.info(f"[multisubmit] END submission phase, {self.job_ids=}")
 
         except Exception as e:
@@ -1038,12 +1165,7 @@ class BaseSlurmRunner(BaseRunner):
         finally:
             # Always create a `AccountingRecordSlurm` row, even if the SLURM
             # jobs have already been `scancel`-led - useful for accounting.
-            create_accounting_record_slurm(
-                user_id=user_id,
-                slurm_job_ids=self.job_ids_int,
-                fractal_job_id=self.fractal_job_id,
-                resource_id=self.resource_id,
-            )
+            self._create_accounting_record(user_id=user_id)
 
         # Retrieval phase
         logger.debug("[multisubmit] START retrieval phase")

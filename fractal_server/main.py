@@ -33,6 +33,8 @@ from .logger import get_logger
 from .logger import reset_logger_handlers
 from .logger import set_logger
 from .syringe import Inject
+from .utils import SERVER_START_ENV_VAR
+from .utils import get_server_start
 
 
 async def _check_submitted_jobs(logger_name: str) -> None:
@@ -111,6 +113,10 @@ async def lifespan(app: FastAPI):
     logger_name = "lifespan.startup"
     logger_startup = set_logger(logger_name=logger_name)
     logger_startup.info(f"START (fractal-server {__VERSION__})")
+    # Set by the gunicorn master if it loaded `fractal_server.gunicorn_fractal`
+    server_start_is_shared = SERVER_START_ENV_VAR in os.environ
+    # Without gunicorn, the server start is set here, not at the first use
+    logger_startup.info(f"Server start: {get_server_start().isoformat()}")
     check_settings(logger_name=logger_name)
     settings = Inject(get_settings)
 
@@ -127,6 +133,20 @@ async def lifespan(app: FastAPI):
         app.state.fractal_ssh_list = None
 
     await _check_submitted_jobs(logger_name=logger_name)
+
+    if settings.FRACTAL_RESUME_JOBS_ON_STARTUP == "true":
+        if server_start_is_shared:
+            from fractal_server.app.resume import resume_jobs_on_startup
+
+            resume_jobs_on_startup(app)
+        else:
+            # Each worker would resume the same jobs
+            logger_startup.error(
+                "Interrupted jobs are not resumed at startup: the server "
+                "start is not shared by all workers (start gunicorn with "
+                "`--logger-class "
+                "fractal_server.gunicorn_fractal.FractalGunicornLogger`)."
+            )
 
     config_uvicorn_loggers()
     logger_startup.info("END")
@@ -152,6 +172,8 @@ async def lifespan(app: FastAPI):
     if (
         _backend_supports_shutdown(settings.FRACTAL_RUNNER_BACKEND)
         and settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN == "true"
+        # Interrupted jobs are resumed at the next startup instead
+        and settings.FRACTAL_RESUME_JOBS_ON_STARTUP == "false"
     ):
         try:
             await cleanup_after_shutdown(
@@ -169,7 +191,9 @@ async def lifespan(app: FastAPI):
             "Skipping shutdown of existing jobs "
             f"(runner: {settings.FRACTAL_RUNNER_BACKEND}, "
             "FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN: "
-            f"{settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN})"
+            f"{settings.FRACTAL_STOP_SLURM_JOBS_ON_SHUTDOWN}, "
+            "FRACTAL_RESUME_JOBS_ON_STARTUP: "
+            f"{settings.FRACTAL_RESUME_JOBS_ON_STARTUP})"
         )
 
     logger_teardown.info(
@@ -197,6 +221,7 @@ def _endpoint_has_background_task(method: str, path: str) -> bool:
         or "/task/collect/pi" in path  # "/pip" and "/pixi"
         or "/task/collect/apptainer/" in path
         or ("/task-group/" in path and "core" not in path)
+        or "/resume/job/" in path
     )
     return has_background_task
 

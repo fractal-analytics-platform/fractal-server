@@ -3,10 +3,12 @@ import sys
 from devtools import debug
 
 from fractal_server.app.models.v2 import JobV2
+from fractal_server.app.models.v2 import WorkflowV2
 from fractal_server.app.routes.api.v2._aux_functions import (
     _workflow_insert_task,
 )
 from fractal_server.app.schemas.v2 import JobStatusType
+from fractal_server.runner.v2.resume import ResumeSpec
 from fractal_server.runner.v2.submit_workflow import submit_workflow
 
 
@@ -166,3 +168,76 @@ async def test_submit_workflow_failure(
     debug(job)
     assert job.status == "failed"
     assert "FileExistsError" in job.log
+
+
+async def test_submit_workflow_resume(
+    tmp_path,
+    project_factory,
+    workflow_factory,
+    task_factory,
+    dataset_factory,
+    job_factory,
+    MockCurrentUser,
+    db,
+    slurm_rest_resource_profile_fake_objects,
+    monkeypatch,
+):
+    """
+    A resume reuses the local job folder and runs with the `ResumeSpec` values.
+    """
+    res, prof = slurm_rest_resource_profile_fake_objects[:]
+    working_dir = tmp_path / "job_dir"
+    working_dir.mkdir()
+
+    calls = []
+    monkeypatch.setattr(
+        "fractal_server.runner.v2.submit_workflow.slurm_rest_process_workflow",
+        lambda **kwargs: calls.append(kwargs),
+    )
+    async with MockCurrentUser() as user:
+        project = await project_factory(user=user)
+        workflow = await workflow_factory(project_id=project.id)
+        for ind in range(2):
+            task = await task_factory(user_id=user.id, index=ind)
+            await _workflow_insert_task(
+                workflow_id=workflow.id, task_id=task.id, db=db, order=ind
+            )
+        dataset = await dataset_factory(project_id=project.id)
+        job = await job_factory(
+            project_id=project.id,
+            dataset_id=dataset.id,
+            workflow_id=workflow.id,
+            working_dir=working_dir.as_posix(),
+            working_dir_user=(tmp_path / "remote").as_posix(),
+        )
+        db.expunge_all()
+
+        submit_workflow(
+            workflow_id=workflow.id,
+            dataset_id=dataset.id,
+            job_id=job.id,
+            user_id=user.id,
+            resource=res,
+            profile=prof,
+            user_cache_dir=(tmp_path / "cache").as_posix(),
+            resume=ResumeSpec(
+                first_task_index=1,
+                type_filters={"a": True},
+                adopt_since=123,
+                first_task_settings={"args_parallel": {"x": 1}},
+            ),
+        )
+
+    job = await db.get(JobV2, job.id)
+    assert job.status == JobStatusType.DONE
+    assert "RESUME execution" in job.log
+    (kwargs,) = calls
+    assert kwargs["first_task_index"] == 1
+    assert kwargs["job_type_filters"] == {"a": True}
+    assert kwargs["adopt_since"] == 123
+    # The task runs with the settings it had started with...
+    assert kwargs["workflow"].task_list[1].args_parallel == {"x": 1}
+    # ...while the database keeps the edited ones
+    db.expunge_all()
+    workflow = await db.get(WorkflowV2, workflow.id)
+    assert workflow.task_list[1].args_parallel is None

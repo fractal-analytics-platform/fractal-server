@@ -58,6 +58,19 @@ def is_ssh_resource_type(resource_type: str) -> bool:
     return resource_type in (ResourceType.SLURM_SSH, ResourceType.SLURM_REST)
 
 
+def is_resumable_resource_type(resource_type: str) -> bool:
+    """
+    Whether jobs of a resource type can be resumed after a server restart.
+
+    Its `process_workflow` must accept `adopt_since` and pass it to a runner
+    that implements `_list_existing_slurm_jobs`.
+
+    Arguments:
+        resource_type: Resource type.
+    """
+    return resource_type == ResourceType.SLURM_REST
+
+
 def cast_serialize_pixi_settings(
     value: dict[NonEmptyStr, Any],
 ) -> dict[NonEmptyStr, Any]:

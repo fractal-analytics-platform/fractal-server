@@ -1,6 +1,7 @@
 import logging
 import os
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
@@ -17,6 +18,8 @@ from fractal_server.main import _check_submitted_jobs
 from fractal_server.main import lifespan
 from fractal_server.runner.filenames import SHUTDOWN_FILENAME
 from fractal_server.ssh._fabric import FractalSSHList
+from fractal_server.utils import SERVER_START_ENV_VAR
+from fractal_server.utils import get_timestamp
 
 
 async def test_app_with_lifespan(
@@ -182,6 +185,45 @@ async def test_lifespan_slurm_ssh(override_settings_factory, db):
         assert len(app.state.jobs) == 0
         assert isinstance(app.state.fractal_ssh_list, FractalSSHList)
         assert app.state.fractal_ssh_list.size == 0
+
+
+async def test_lifespan_sets_server_start(monkeypatch, db):
+    # Set first, so that monkeypatch also restores it after the lifespan
+    monkeypatch.setenv(SERVER_START_ENV_VAR, "")
+    monkeypatch.delenv(SERVER_START_ENV_VAR)
+    async with lifespan(FastAPI()):
+        # Without gunicorn, at startup and not at the first use
+        assert SERVER_START_ENV_VAR in os.environ
+
+
+@pytest.mark.parametrize("server_start_is_shared", [True, False])
+async def test_lifespan_resume_jobs_on_startup(
+    server_start_is_shared, override_settings_factory, monkeypatch, db
+):
+    override_settings_factory(
+        FRACTAL_RUNNER_BACKEND=ResourceType.SLURM_REST,
+        FRACTAL_RESUME_JOBS_ON_STARTUP="true",
+    )
+    # Set first, so that monkeypatch also restores it after the lifespan
+    monkeypatch.setenv(SERVER_START_ENV_VAR, get_timestamp().isoformat())
+    if not server_start_is_shared:
+        monkeypatch.delenv(SERVER_START_ENV_VAR)
+    calls = []
+    monkeypatch.setattr(
+        "fractal_server.app.resume.resume_jobs_on_startup", calls.append
+    )
+
+    async def cleanup_after_shutdown(**kwargs):
+        calls.append("cleanup")
+
+    monkeypatch.setattr(
+        "fractal_server.main.cleanup_after_shutdown", cleanup_after_shutdown
+    )
+    app = FastAPI()
+    async with lifespan(app):
+        pass
+    # Resume at startup only with a shared server start, no job stopped
+    assert calls == ([app] if server_start_is_shared else [])
 
 
 async def test_check_submitted_jobs(

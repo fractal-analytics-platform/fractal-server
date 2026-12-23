@@ -13,6 +13,14 @@
 
 # 2.28.2
 
+* API:
+    * Create a job together with its working directories, in a single database commit.
+    * Add admin endpoints `GET /admin/v2/resume/` and `POST /admin/v2/resume/job/{job_id}/`, to list and run the resume of interrupted jobs.
+* App:
+    * Add `FRACTAL_RESUME_JOBS_ON_STARTUP`, to resume the jobs interrupted by a server stop at startup (and skip the graceful shutdown).
+* Runner:
+    * Save the outputs of each task (images, image cache, accounting record and task-run status) in a single database commit.
+    * Resume jobs interrupted by a server stop (only for `slurm_rest` resources): continue from the interrupted task, and adopt its existing SLURM jobs.
 * SSH:
     * Handle `SSHException` the same way as `NoValidConnectionsError` for retries (\#3536).
 

@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import time
 from pathlib import Path
@@ -12,6 +13,12 @@ from fractal_server.logger import set_logger
 from fractal_server.runner.config import JobRunnerConfigSLURMRest
 from fractal_server.runner.config import SlurmRestConfig
 from fractal_server.runner.exceptions import JobExecutionError
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    ExistingSlurmJob,
+)
+from fractal_server.runner.executors.slurm_common.existing_slurm_jobs import (
+    parse_stdout_path,
+)
 from fractal_server.runner.executors.slurm_common.slurm_job_task_models import (
     SlurmJob,
 )
@@ -24,6 +31,7 @@ from .client import GetTokenFunction
 from .client import SlurmRestClient
 from .client import SlurmRestError
 from .client import served_api_versions
+from .client import squeue_state
 from .job_description import build_job_description
 from .job_description import parse_sbatch_lines
 from .job_script import build_job_script
@@ -78,6 +86,7 @@ class SlurmRestRunner(SlurmSSHRunner):
         fractal_job_id: int,
         resource_id: int,
         user_id: int,
+        adopt_since: int | None = None,
     ) -> None:
         # Checks that need no SSH come first, if they fail (e.g. expired SSO
         # login, `slurmrestd` down), no SSH command is run and no remote job
@@ -110,6 +119,7 @@ class SlurmRestRunner(SlurmSSHRunner):
             fractal_ssh=fractal_ssh,
             fractal_job_id=fractal_job_id,
             resource_id=resource_id,
+            adopt_since=adopt_since,
         )
         # After `super().__init__`, which checks the SSH connection
         self.slurm_home = self._get_slurm_home()
@@ -243,6 +253,48 @@ class SlurmRestRunner(SlurmSSHRunner):
     ) -> None:
         # Input files are embedded in the submission script instead.
         logger.debug("[_send_many_job_inputs] Skip (REST runner).")
+
+    @override
+    def _list_existing_slurm_jobs(
+        self, *, since: int
+    ) -> list[ExistingSlurmJob]:
+        """
+        SLURM jobs of this Fractal job, from `/slurmdb/jobs` (also jobs that
+        finished more than `MinJobAge` ago) and `/jobs` (current state).
+        """
+        job_root = self.root_dir_remote.as_posix()
+        found = {}
+
+        def _add(job: dict, state: list[str], stdout: str | None) -> None:
+            slurm_job_id = str(job["job_id"])
+            parsed = parse_stdout_path(stdout, job_root, slurm_job_id)
+            if parsed is not None:
+                found[slurm_job_id] = ExistingSlurmJob(
+                    slurm_job_id=slurm_job_id,
+                    state=squeue_state(state),
+                    subfolder=parsed[0],
+                    prefix=parsed[1],
+                )
+
+        for job in self.rest_client.list_accounting_jobs(start_time=since):
+            _add(job, job["state"]["current"], job.get("stdout"))
+        # Only needed for v0.0.40, whose accounting jobs have no `stdout`
+        if self.rest_client.api_version == "v0.0.40":
+            stdout_files = self.fractal_ssh.run_command(
+                cmd=(
+                    f"find {shlex.quote(job_root)} -mindepth 2 -maxdepth 2 "
+                    "-name '*-slurm-*.out'"
+                ),
+                allow_char="*",
+            ).splitlines()
+            for stdout in stdout_files:
+                match = re.fullmatch(r".*-slurm-(\d+)\.out", stdout)
+                if match is not None:
+                    _add(dict(job_id=match.group(1)), [], stdout)
+        # Last, so that the current state wins
+        for job in self.rest_client.list_jobs():
+            _add(job, job["job_state"], job.get("standard_output"))
+        return list(found.values())
 
     @override
     def _submit_single_sbatch(
