@@ -73,6 +73,7 @@ TO DISCUSS IN REVIEW: is a manually raised `RESUME_MIN_VERSION` fine? Any sugges
 
 ### Limitations
 
+- **Shared server start**: the server start must be the same in all workers: the gunicorn master sets it when it loads `fractal_server.gunicorn_fractal` (needs `--logger-class fractal_server.gunicorn_fractal.FractalGunicornLogger`). If a worker does not inherit it (eg with plain uvicorn), it logs an error and does not resume jobs at startup.
 - **Crash of a single worker** (not of the whole server): not handled automatically. Its jobs are resumed at the next server start, or by an admin with `POST /admin/v2/resume/job/{job_id}/?force=true`.
 - **Jobs that run only on images with a given status**, e.g. "run the workflow again on the images that failed": Fractal picks these images once, when the job starts, by their status in the first task of the job, and keeps that choice for all its tasks. As soon as the job starts a task, those statuses change, so after a restart the same images cannot be picked again and the job would run on other images. Such a job is resumed only if it had not started any task; otherwise it is marked as failed.
 - **Task settings edited during the run**, e.g. the user changes the arguments (or `meta`, or type filters) of a task in the web client while the job runs. A normal run ignores such edits: it reads the settings of all tasks once, when the job starts, and keeps them in memory only. A resumed job has lost that copy, so:
