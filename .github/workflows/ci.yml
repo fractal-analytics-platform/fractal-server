@@ -301,7 +301,7 @@ jobs:
     services:
 
       dexidp:
-        image: ghcr.io/fractal-analytics-platform/oauth:0.1
+        image: ghcr.io/fractal-analytics-platform/oauth@sha256:42c80e3193d8eb5a20b5c88a90c625b9ea45ef9f5228b6676ea0b0494bed3d9a
         ports:
           - 5556:5556
       mailpit:
