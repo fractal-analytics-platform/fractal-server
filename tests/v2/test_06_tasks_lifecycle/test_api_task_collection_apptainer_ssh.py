@@ -41,7 +41,6 @@ async def test_task_collection_apptainer_ssh(
     ).as_posix()
     resource.tasks_apptainer_config = TasksApptainerSettings(
         pixi_version="0.84.1",
-        apptainer_bin="/usr/bin/apptainer",
         build_env_vars=[
             ("APPTAINER_BINDPATH", ""),
             ("FRACTAL_TEST_VAR", "$HOME"),
@@ -147,7 +146,7 @@ async def test_task_collection_apptainer_ssh(
         # `build_env_vars` are prefixed to the `apptainer build` command
         assert (
             'Build command: APPTAINER_BINDPATH="" FRACTAL_TEST_VAR="$HOME" '
-            "/usr/bin/apptainer build "
+            "apptainer build "
         ) in activity["log"]
 
         # Task command runs Python inside the container
@@ -155,7 +154,7 @@ async def test_task_collection_apptainer_ssh(
         debug(task.command_non_parallel, task.command_parallel)
         command = task.command_non_parallel or task.command_parallel
         sif_path = Path(task_group.path, SIF_FILENAME).as_posix()
-        assert command.startswith("/usr/bin/apptainer exec --nv ")
+        assert command.startswith("apptainer exec --nv ")
         assert f" {sif_path} pixi run --as-is " in command
         assert f" /{SOURCE_DIR_NAME}/" in command
 
@@ -263,12 +262,23 @@ async def test_task_collection_apptainer_ssh(
         assert "already exists" in activity["log"]
 
         # 10 / Failed reactivation - image build fails (via a fake
-        # `apptainer_bin`), and the SIF file is removed
+        # `apptainer` executable, which `pre_submission_cmd` puts first in
+        # `PATH`), and the SIF file is removed
         fractal_ssh.run_command(cmd=f"rm {sif_path_remote}")
         apptainer_config = TasksApptainerSettings(
             **resource.tasks_apptainer_config
         )
-        apptainer_config.apptainer_bin = "false"
+        fake_bin_dir = Path(profile.tasks_remote_dir, "fake-bin").as_posix()
+        fake_apptainer = f"{fake_bin_dir}/apptainer"
+        fractal_ssh.mkdir(folder=fake_bin_dir, parents=True)
+        fractal_ssh.write_remote_file(
+            path=fake_apptainer,
+            content="#!/bin/bash\nexit 1\n",
+        )
+        fractal_ssh.run_command(cmd=f"chmod +x {fake_apptainer}")
+        apptainer_config.pre_submission_cmd = (
+            f'export PATH="{fake_bin_dir}:$PATH"'
+        )
         resource = await db.get(Resource, resource.id)
         resource.tasks_apptainer_config = apptainer_config.model_dump()
         db.add(resource)
@@ -288,13 +298,14 @@ async def test_task_collection_apptainer_ssh(
         assert res.json()["active"] is False
 
         # 11 / Failed reactivation - image build fails, and also removal of
-        # the SIF file fails. Using `mkdir` as `apptainer_bin` makes the
-        # build command (`mkdir build <sif> <def>`) create a folder in place
+        # the SIF file fails. A fake `apptainer` that calls `mkdir` makes
+        # the build command (`mkdir build <sif> <def>`) create a folder in place
         # of the SIF file, and then fail since the definition file exists.
-        apptainer_config.apptainer_bin = "mkdir"
-        resource.tasks_apptainer_config = apptainer_config.model_dump()
-        db.add(resource)
-        await db.commit()
+        fractal_ssh.write_remote_file(
+            path=fake_apptainer,
+            content='#!/bin/bash\nmkdir "$@"\n',
+        )
+        fractal_ssh.run_command(cmd=f"chmod +x {fake_apptainer}")
         res = await client.post(
             f"api/v2/task-group/{task_group_id}/reactivate/"
         )
