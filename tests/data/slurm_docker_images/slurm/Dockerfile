@@ -26,7 +26,7 @@ ADD fractal_server_local.tar.gz .
 WORKDIR ./fractal-server
 RUN pwd
 RUN ls -lh
-RUN $PYTHON_PATH -m pip install -e . --no-dependencies
+RUN $PYTHON_PATH -m pip install -e .
 
 EXPOSE 22 6817 6818 6820
 
