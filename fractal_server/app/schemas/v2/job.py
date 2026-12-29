@@ -77,6 +77,7 @@ class JobRead(BaseModel):
     workflow_dump: WorkflowDump
     dataset_id: int | None = None
     dataset_dump: DatasetDump
+    resource_id: int | None = None
     start_timestamp: AwareDatetime
     end_timestamp: AwareDatetime | None = None
     status: JobStatusType
