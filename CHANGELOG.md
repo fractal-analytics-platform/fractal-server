@@ -2,6 +2,10 @@
 
 # 2.29.3 (unreleased)
 
+> NOTE: This version requires running a data-migration script (`fractalctl update-db-data`).
+
+* Data migration:
+    * Set `JobV2.resource_id` to the resource of the related project, when available (\#3553).
 * Database:
     * Add nullable `JobV2.resource_id` foreign key (\#3553).
 * API:
