@@ -1,5 +1,12 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# 2.29.3 (unreleased)
+
+* Database:
+    * Add nullable `JobV2.resource_id` foreign key (\#3553).
+* API:
+    * Filter jobs by `JobV2.resource_id`, rather than by project resource, in `GET /admin/v2/job/` (\#3553).
+
 # 2.29.2
 
 * API:
