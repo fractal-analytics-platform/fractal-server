@@ -8,9 +8,11 @@ import pytest
 from devtools import debug
 from sqlalchemy import select
 
+from fractal_server.app.models import orm_model_to_dict
 from fractal_server.app.models.v2 import HistoryRun
 from fractal_server.app.models.v2 import HistoryUnit
 from fractal_server.app.models.v2 import JobV2
+from fractal_server.app.models.v2 import Resource
 from fractal_server.app.routes.api.v2._aux_functions import (
     _workflow_insert_task,
 )
@@ -36,8 +38,11 @@ async def test_view_job(
     local_resource_profile_db,
     slurm_sudo_resource_profile_db,
 ):
+    resource1, profile1 = local_resource_profile_db
+    resource2, profile2 = slurm_sudo_resource_profile_db
+
     async with MockCurrentUser(
-        is_superuser=False, profile_id=local_resource_profile_db[1].id
+        is_superuser=False, profile_id=profile1.id
     ) as user1:
         user1_id = user1.id
         user1_email = user1.email
@@ -64,6 +69,7 @@ async def test_view_job(
             log="log-a",
             dataset_id=dataset.id,
             workflow_id=workflow1.id,
+            resource_id=resource1.id,
             start_timestamp=datetime(2000, 1, 1, tzinfo=timezone.utc),
             user_email=user1_email,
         )
@@ -76,13 +82,14 @@ async def test_view_job(
             dataset_id=dataset.id,
             status=JobStatusType.DONE,
             workflow_id=workflow2.id,
+            resource_id=resource1.id,
             start_timestamp=datetime(2023, 1, 1, tzinfo=timezone.utc),
             end_timestamp=datetime(2023, 11, 9, tzinfo=timezone.utc),
             user_email=user1_old_email,
         )
 
     async with MockCurrentUser(
-        is_superuser=False, profile_id=slurm_sudo_resource_profile_db[1].id
+        is_superuser=False, profile_id=profile2.id
     ) as user2:
         user2_id = user2.id
         project2 = await project_factory(user2)
@@ -107,6 +114,7 @@ async def test_view_job(
             log="log-c",
             dataset_id=dataset2.id,
             workflow_id=workflow3.id,
+            resource_id=resource2.id,
             start_timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
         )
 
@@ -241,16 +249,135 @@ async def test_view_job(
         assert res.status_code == 200
         assert len(res.json()["items"]) == 1
 
+        # get jobs by resource_id
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource1.id}")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 2
+        assert [job["log"] for job in res.json()["items"]] == [
+            "log-b",
+            "log-a",
+        ]
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource2.id}")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 1
+        assert [job["log"] for job in res.json()["items"]] == ["log-c"]
+        res = await client.get(f"{PREFIX}/job/?resource_id=123456789")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 0
+        assert res.json()["items"] == []
+
+
+async def test_view_job_resource_id(
+    db,
+    client,
+    MockCurrentUser,
+    tmp_path,
+    project_factory,
+    workflow_factory,
+    dataset_factory,
+    task_factory,
+    job_factory,
+    local_resource_profile_db,
+):
+    """
+    Test that jobs are filtered based on `JobV2.resource_id`, and not on the
+    resource of their project.
+    """
+    resource1, profile1 = local_resource_profile_db
+
+    # Resource which is only referenced by jobs, so that it can be deleted
+    resource2 = Resource(
+        **orm_model_to_dict(
+            resource1, exclude={"id", "name", "timestamp_created"}
+        ),
+        name="resource2",
+    )
+    db.add(resource2)
+    await db.commit()
+    await db.refresh(resource2)
+    resource1_id = resource1.id
+    resource2_id = resource2.id
+
+    async with MockCurrentUser(profile_id=profile1.id) as user:
+        user_id = user.id
+        project = await project_factory(user)
+        project_id = project.id
+        assert project.resource_id == resource1_id
+        workflow = await workflow_factory(project_id=project_id)
+        dataset = await dataset_factory(project_id=project_id)
+        task = await task_factory(user_id=user_id)
+        await _workflow_insert_task(
+            workflow_id=workflow.id, task_id=task.id, db=db, order=0
+        )
+        job_ids = []
+        for resource_id in (resource1_id, resource2_id, None):
+            job = await job_factory(
+                working_dir=tmp_path.as_posix(),
+                project_id=project_id,
+                dataset_id=dataset.id,
+                workflow_id=workflow.id,
+                resource_id=resource_id,
+                status=JobStatusType.DONE,
+            )
+            job_ids.append(job.id)
+        job1_id, job2_id, job3_id = job_ids
+
+    async with MockCurrentUser(is_superuser=True):
+        # `resource_id` is part of the response
+        res = await client.get(f"{PREFIX}/job/")
+        assert res.status_code == 200
+        assert {
+            job["id"]: job["resource_id"] for job in res.json()["items"]
+        } == {
+            job1_id: resource1_id,
+            job2_id: resource2_id,
+            job3_id: None,
+        }
+        res = await client.get(f"{PREFIX}/job/{job2_id}/")
+        assert res.status_code == 200
+        assert res.json()["resource_id"] == resource2_id
+
+        # The project resource is irrelevant, and jobs with no resource are
+        # never matched
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource1_id}")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 1
+        assert [job["id"] for job in res.json()["items"]] == [job1_id]
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource2_id}")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 1
+        assert [job["id"] for job in res.json()["items"]] == [job2_id]
+
+        # Combine with filters based on the project
         res = await client.get(
-            f"{PREFIX}/job/?resource_id={local_resource_profile_db[1].id}"
+            f"{PREFIX}/job/?resource_id={resource2_id}"
+            f"&project_owner_id={user_id}&project_id={project_id}"
         )
         assert res.status_code == 200
-        assert len(res.json()["items"]) == 2
-        res = await client.get(
-            f"{PREFIX}/job/?resource_id={slurm_sudo_resource_profile_db[1].id}"
-        )
+        assert res.json()["total_count"] == 1
+        assert [job["id"] for job in res.json()["items"]] == [job2_id]
+
+    # Jobs can be found by resource also after their project is deleted
+    async with MockCurrentUser(user_id=user_id):
+        res = await client.delete(f"/api/v2/project/{project_id}/")
+        assert res.status_code == 204
+    async with MockCurrentUser(is_superuser=True):
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource1_id}")
         assert res.status_code == 200
-        assert len(res.json()["items"]) == 1
+        assert res.json()["total_count"] == 1
+        assert [job["id"] for job in res.json()["items"]] == [job1_id]
+        assert res.json()["items"][0]["project_id"] is None
+
+        # Jobs do not prevent deletion of their resource, and they outlive it
+        res = await client.delete(f"/admin/v2/resource/{resource2_id}/")
+        assert res.status_code == 204
+        res = await client.get(f"{PREFIX}/job/?resource_id={resource2_id}")
+        assert res.status_code == 200
+        assert res.json()["total_count"] == 0
+        assert res.json()["items"] == []
+        res = await client.get(f"{PREFIX}/job/{job2_id}/")
+        assert res.status_code == 200
+        assert res.json()["resource_id"] is None
 
 
 async def test_view_single_job(
