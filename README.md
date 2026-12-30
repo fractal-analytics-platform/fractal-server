@@ -204,7 +204,7 @@
 | fractal\_server/syringe.py                                                   |       28 |        4 |        2 |        0 |     87% |     91-94 |
 | fractal\_server/tasks/\_\_init\_\_.py                                        |        0 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/tasks/config/\_\_init\_\_.py                                 |        4 |        0 |        0 |        0 |    100% |           |
-| fractal\_server/tasks/config/\_apptainer.py                                  |       16 |        0 |        0 |        0 |    100% |           |
+| fractal\_server/tasks/config/\_apptainer.py                                  |       14 |        0 |        0 |        0 |    100% |           |
 | fractal\_server/tasks/config/\_pixi.py                                       |       33 |        0 |        8 |        0 |    100% |           |
 | fractal\_server/tasks/config/\_python.py                                     |       13 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/tasks/config/\_slurm.py                                      |       28 |        0 |        4 |        0 |    100% |           |
@@ -248,7 +248,7 @@
 | fractal\_server/urls.py                                                      |       32 |        0 |       14 |        0 |    100% |           |
 | fractal\_server/utils.py                                                     |       26 |        0 |        2 |        0 |    100% |           |
 | fractal\_server/zip\_tools.py                                                |       73 |        0 |       20 |        0 |    100% |           |
-| **TOTAL**                                                                    | **12617** |  **154** | **2152** |   **83** | **98%** |           |
+| **TOTAL**                                                                    | **12615** |  **154** | **2152** |   **83** | **98%** |           |
 
 
 ## Setup coverage badge
