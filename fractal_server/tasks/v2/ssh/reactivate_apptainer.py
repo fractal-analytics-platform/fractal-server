@@ -121,7 +121,7 @@ def reactivate_ssh_apptainer(
                     ).as_posix()
                     build_command = (
                         f"{apptainer_config.build_env_prefix}"
-                        f"{apptainer_config.apptainer_bin} build "
+                        "apptainer build "
                         f"{sif_path_remote} {def_path_remote}"
                     )
                     logger.info(f"Build command: {build_command}")

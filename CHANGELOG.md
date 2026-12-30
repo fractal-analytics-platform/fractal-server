@@ -1,5 +1,10 @@
 **Note**: Numbers like (\#1234) point to closed Pull Requests on the fractal-server repository.
 
+# 2.29.3 (unreleased)
+
+* Task-groups lifecycle:
+    * Remove `TasksApptainerSettings.apptainer_bin`, and always use the plain `apptainer` command.
+
 # 2.29.2
 
 * API:
