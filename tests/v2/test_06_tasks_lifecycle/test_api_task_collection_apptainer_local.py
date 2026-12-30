@@ -37,7 +37,6 @@ async def test_task_collection_apptainer_local(
 
         resource.tasks_apptainer_config = TasksApptainerSettings(
             pixi_version="0.84.1",
-            apptainer_bin="/usr/bin/apptainer",
         ).model_dump()
         db.add(resource)
         await db.commit()

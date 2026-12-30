@@ -15,7 +15,7 @@ Checklist for enabling it on a cluster:
     ```json
     "tasks_apptainer_config": {
         "pixi_version": "0.84.2",
-        "apptainer_bin": "/some/path/bin/apptainer",
+        "pre_submission_cmd": "module load apptainer",
         "SLURM_CONFIG": {
             "partition": "main",
             "cpus": 2,
@@ -25,7 +25,7 @@ Checklist for enabling it on a cluster:
         }
     }
     ```
-    where `pixi_version` is the tag of the base image, `apptainer_bin` is the command used to invoke `apptainer` (either `apptainer` or an absolute path), and `SLURM_CONFIG` is the (required) configuration of the build job.
+    where `pixi_version` is the tag of the base image, `pre_submission_cmd` is an (optional) command that makes `apptainer` available in `PATH`, to be run right before `sbatch`, and `SLURM_CONFIG` is the (required) configuration of the build job.
 
 2. **Job configuration.** Apptainer only mounts some host folders into the container by default (typically `$HOME`, `/tmp` and the current folder), while tasks need to access the job folders and the image data (e.g. the Zarr folders). Any other required folder must be added to `APPTAINER_BINDPATH`, through the `extra_lines` of the resource `jobs_runner_config`, e.g.:
     ```json

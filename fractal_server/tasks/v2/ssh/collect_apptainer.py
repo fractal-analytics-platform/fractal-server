@@ -146,7 +146,7 @@ def collect_ssh_apptainer(
                     ).as_posix()
                     # Command that runs Python inside the container
                     python_command = (
-                        f"{apptainer_config.apptainer_bin} exec --nv "
+                        "apptainer exec --nv "
                         f"{sif_path_remote} "
                         "pixi run --as-is "
                         f"--manifest-path /{SOURCE_DIR_NAME}/pyproject.toml "
@@ -159,10 +159,6 @@ def collect_ssh_apptainer(
                         task_group.path, PIXI_LOCK_FILENAME
                     ).as_posix()
                     replacements = {
-                        (
-                            "__APPTAINER_BIN__",
-                            apptainer_config.apptainer_bin,
-                        ),
                         ("__PIXI_VERSION__", task_group.pixi_version),
                         ("__TAR_GZ_PATH__", task_group.archive_path),
                         ("__TAR_GZ_FILENAME__", tar_gz_filename),
@@ -232,7 +228,7 @@ def collect_ssh_apptainer(
                     # Build the image and run the post-build script
                     build_command = (
                         f"{apptainer_config.build_env_prefix}"
-                        f"{apptainer_config.apptainer_bin} build "
+                        "apptainer build "
                         f"{sif_path_remote} {def_path_remote}"
                     )
                     logger.info(f"Build command: {build_command}")

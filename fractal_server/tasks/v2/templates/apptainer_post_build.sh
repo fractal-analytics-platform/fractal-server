@@ -8,7 +8,6 @@ write_log(){
 }
 
 # Replacements
-APPTAINER_BIN="__APPTAINER_BIN__"
 SOURCE_DIR_NAME="__SOURCE_DIR_NAME__"
 SIF_PATH="__SIF_PATH__"
 IMPORT_PACKAGE_NAME="__IMPORT_PACKAGE_NAME__"
@@ -36,10 +35,10 @@ echo
 
 # Copy manifest and lockfile out of the image
 write_log "START copying manifest to ${MANIFEST_PATH}"
-${APPTAINER_BIN} exec "${SIF_PATH}" cat "${CONTAINER_PACKAGE_FOLDER}/${MANIFEST_FILENAME}" > "${MANIFEST_PATH}"
+apptainer exec "${SIF_PATH}" cat "${CONTAINER_PACKAGE_FOLDER}/${MANIFEST_FILENAME}" > "${MANIFEST_PATH}"
 write_log "END   copying manifest to ${MANIFEST_PATH}"
 write_log "START copying pixi.lock to ${PIXI_LOCK_PATH}"
-${APPTAINER_BIN} exec "${SIF_PATH}" cat "${CONTAINER_SOURCE_DIR}/pixi.lock" > "${PIXI_LOCK_PATH}"
+apptainer exec "${SIF_PATH}" cat "${CONTAINER_SOURCE_DIR}/pixi.lock" > "${PIXI_LOCK_PATH}"
 write_log "END   copying pixi.lock to ${PIXI_LOCK_PATH}"
 echo
 
