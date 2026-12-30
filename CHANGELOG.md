@@ -2,6 +2,14 @@
 
 # 2.29.3 (unreleased)
 
+> NOTE: This version requires running a data-migration script (`fractalctl update-db-data`).
+
+* Data migration:
+    * Set `JobV2.resource_id` to the resource of the related project, when available (\#3553).
+* Database:
+    * Add nullable `JobV2.resource_id` foreign key (\#3553).
+* API:
+    * Filter jobs by `JobV2.resource_id`, rather than by project resource, in `GET /admin/v2/job/` (\#3553).
 * Task-groups lifecycle:
     * Remove `TasksApptainerSettings.apptainer_bin`, and always use the plain `apptainer` command.
 

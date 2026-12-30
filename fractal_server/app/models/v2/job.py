@@ -32,6 +32,9 @@ class JobV2(Base):
     dataset_id: Mapped[int | None] = mapped_column(
         ForeignKey("datasetv2.id", ondelete="SET NULL"), default=lambda: None
     )
+    resource_id: Mapped[int | None] = mapped_column(
+        ForeignKey("resource.id", ondelete="SET NULL"), default=lambda: None
+    )
 
     user_email: Mapped[str] = mapped_column(nullable=False)
     slurm_account: Mapped[str | None] = mapped_column(default=lambda: None)

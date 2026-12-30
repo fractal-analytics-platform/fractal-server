@@ -213,6 +213,7 @@ async def submit_job(
         project_id=project_id,
         dataset_id=dataset_id,
         workflow_id=workflow_id,
+        resource_id=user_resource_id,
         user_email=user.email,
         dataset_dump=orm_model_to_dict(
             dataset, exclude={"images", "history", "is_starred"}

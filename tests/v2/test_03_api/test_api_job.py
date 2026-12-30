@@ -322,7 +322,8 @@ async def test_project_apply_workflow_subset(
     task_factory,
     local_resource_profile_db,
 ):
-    res, prof = local_resource_profile_db
+    resource, prof = local_resource_profile_db
+    resource_id = resource.id
     async with MockCurrentUser(
         is_verified=True,
         profile_id=prof.id,
@@ -354,6 +355,7 @@ async def test_project_apply_workflow_subset(
         debug(res.json())
         job_id = res.json()["id"]
         assert res.status_code == 202
+        assert res.json()["resource_id"] == resource_id
         res = await client.get(f"{PREFIX}/project/{project.id}/job/{job_id}/")
         assert res.json()["status"] == "failed"
 

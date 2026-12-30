@@ -18,7 +18,6 @@ from fractal_server.app.models import UserOAuth
 from fractal_server.app.models.v2 import HistoryRun
 from fractal_server.app.models.v2 import HistoryUnit
 from fractal_server.app.models.v2 import JobV2
-from fractal_server.app.models.v2.project import ProjectV2
 from fractal_server.app.routes.auth import current_superuser_act
 from fractal_server.app.routes.aux._job import (
     _raise_422_if_status_not_submitted,
@@ -90,12 +89,8 @@ async def view_job(
         stm = stm.where(JobV2.id == id)
         stm_count = stm_count.where(JobV2.id == id)
     if resource_id is not None:
-        stm = stm.join(ProjectV2, ProjectV2.id == JobV2.project_id).where(
-            ProjectV2.resource_id == resource_id
-        )
-        stm_count = stm_count.join(
-            ProjectV2, ProjectV2.id == JobV2.project_id
-        ).where(ProjectV2.resource_id == resource_id)
+        stm = stm.where(JobV2.resource_id == resource_id)
+        stm_count = stm_count.where(JobV2.resource_id == resource_id)
     if project_owner_id is not None:
         stm = (
             stm.join(
