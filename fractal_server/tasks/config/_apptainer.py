@@ -14,11 +14,6 @@ class TasksApptainerSettings(BaseModel):
     """
     `pixi` version used by apptainer.
     """
-    apptainer_bin: NonEmptyStr = "apptainer"
-    """
-    Command used to invoke `apptainer` (e.g. `apptainer` or
-    `/usr/bin/apptainer`).
-    """
     pre_submission_cmd: str = ""
     """
     Command needed to make `apptainer` available (e.g. `module load apptainer`).

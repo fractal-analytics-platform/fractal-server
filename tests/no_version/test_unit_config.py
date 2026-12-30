@@ -295,7 +295,6 @@ def test_tasks_apptainer_settings_build_env_vars():
 
     # Default
     settings = TasksApptainerSettings(**base)
-    assert settings.apptainer_bin == "apptainer"
     assert settings.build_env_vars == [("APPTAINER_BINDPATH", "")]
     assert settings.build_env_prefix == 'APPTAINER_BINDPATH="" '
 
